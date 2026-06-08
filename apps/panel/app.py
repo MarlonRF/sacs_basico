@@ -1310,14 +1310,14 @@ def _home_map_page() -> ui.Tag:
                 ),
                 ui.tags.div(
                     ui.tags.div(
-                        ui.h3("Resumo"),
-                        ui.output_ui("snapshot_note"),
-                        ui.output_ui("summary_kpis"),
+                        ui.h3("Legenda"),
+                        _severity_legend(),
                         class_="home-side-card",
                     ),
                     ui.tags.div(
-                        ui.h3("Legenda"),
-                        _severity_legend(),
+                        ui.h3("Resumo"),
+                        ui.output_ui("snapshot_note"),
+                        ui.output_ui("summary_kpis"),
                         class_="home-side-card",
                     ),
                     class_="home-side-grid",
@@ -1638,11 +1638,6 @@ def server(input, output, session):
             return ui.tags.div(
                 _kpi_card("Municípios", _format_number(summary.get("municipalities")), "#00CC6A"),
                 _kpi_card("Alertas", _format_number(summary.get("alerts")), "#F97316"),
-                _kpi_card(
-                    "Maior nível",
-                    str(summary.get("severity_label") or "-"),
-                    str(summary.get("severity_hex") or "#00CC6A"),
-                ),
                 class_="home-summary-grid",
             )
         records = snapshot_records()
@@ -1650,20 +1645,12 @@ def server(input, output, session):
             return ui.tags.div(
                 _kpi_card("Alertas", "0", geo.SEVERITY_HEX["green"]),
                 _kpi_card("Municípios", "0", geo.SEVERITY_HEX["green"]),
-                _kpi_card("Maior nivel", "-", geo.SEVERITY_HEX["green"]),
                 class_="home-summary-grid",
             )
-        severities = pd.Series([r.severity.value for r in records])
-        highest = _highest_severity(severities)
         municipalities = len({r.municipality_code for r in records})
         return ui.tags.div(
             _kpi_card("Alertas", str(len(records)), geo.SEVERITY_HEX["green"]),
             _kpi_card("Municípios", str(municipalities), geo.SEVERITY_HEX["yellow"]),
-            _kpi_card(
-                "Maior nivel",
-                SEVERITY_LABELS.get(highest, highest),
-                geo.SEVERITY_HEX.get(highest, geo.SEVERITY_HEX["green"]),
-            ),
             class_="home-summary-grid",
         )
 
