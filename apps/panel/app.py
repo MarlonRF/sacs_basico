@@ -12,8 +12,10 @@ Performance notes:
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import math
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -930,7 +932,7 @@ def _chart_card(title: str, output_id: str, helper_key: str, full: bool = False)
         )
     return ui.card(
         ui.card_header(title),
-        output_widget(output_id),
+        ui.output_ui(output_id),
         *extra,
         _how_to(HOW_TO[helper_key]),
         class_=class_name,
@@ -951,7 +953,7 @@ def _explore_page() -> ui.Tag:
             ),
             ui.card(
                 ui.card_header("Gráfico X - Ciclo sazonal"),
-                output_widget("explore_seasonality"),
+                ui.output_ui("explore_seasonality"),
                 class_="explore-card",
             ),
             col_widths=[6, 6],
@@ -959,7 +961,7 @@ def _explore_page() -> ui.Tag:
         ui.layout_columns(
             ui.card(
                 ui.card_header("Gráfico X - Previsão da temperatura para os próximos 7 dias (c/ banda de IC)"),
-                output_widget("explore_forecast_temperature"),
+                ui.output_ui("explore_forecast_temperature"),
                 _how_to(HOW_TO["explore_forecast"]),
                 class_="explore-card",
             ),
@@ -967,7 +969,7 @@ def _explore_page() -> ui.Tag:
                 ui.card_header(
                     "Gráfico X - Previsão do Índice de calor (HI) e Excesso de óbitos (%) para os próximos 7 dias"
                 ),
-                output_widget("explore_forecast_heat_excess"),
+                ui.output_ui("explore_forecast_heat_excess"),
                 _how_to(HOW_TO["explore_forecast"]),
                 class_="explore-card",
             ),
@@ -1256,6 +1258,52 @@ _MVP_NOTICE_SCRIPT = ui.tags.script(
 )
 
 
+# Plotly charts as static HTML instead of ipywidgets widgets: drops the per-chart widget
+# runtime so the análise/explorar charts load faster. plotly.js loads once via Shiny's
+# bundled requirejs (define.amd is falsy here, so plotly attaches to window.Plotly); each
+# chart polls for that global and draws with Plotly.newPlot. The HOME map keeps a
+# FigureWidget (it mutates z-values live), so render_widget/output_widget stay imported.
+_PLOTLY_CDN_NOEXT = "https://cdn.plot.ly/plotly-3.1.0.min"  # requirejs appends .js
+_PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
+
+_PLOTLY_REQUIRE_SCRIPT = ui.tags.script(
+    ui.HTML(
+        "if(window.requirejs){requirejs.config({paths:{plotly:'" + _PLOTLY_CDN_NOEXT + "'}});}"
+    )
+)
+
+
+def _plotly_ui(fig: go.Figure) -> ui.Tag:
+    height = int(getattr(fig.layout, "height", None) or 420)
+    div_id = "plt-" + uuid.uuid4().hex
+    spec = fig.to_json()
+    script = (
+        "(function(){var s=" + spec + ";var c=" + json.dumps(_PLOTLY_CONFIG) + ";"
+        "function draw(n){var e=document.getElementById('" + div_id + "');if(!e)return;"
+        "if(window.Plotly&&window.Plotly.newPlot){window.Plotly.newPlot(e,s.data,s.layout,c);return;}"
+        "if(typeof require==='function'){try{require(['plotly'],function(){},function(){});}catch(_){}}"
+        "if(n>0){setTimeout(function(){draw(n-1);},150);}}"
+        "draw(40);})();"
+    )
+    return ui.div(
+        ui.HTML('<div id="' + div_id + '" style="min-height:' + str(height) + 'px"></div>'),
+        ui.tags.script(ui.HTML(script)),
+        class_="plotly-static",
+    )
+
+
+def _render_plotly(fn):
+    """Wrap a figure-returning function into a render.ui that emits static Plotly HTML."""
+
+    @render.ui
+    @functools.wraps(fn)
+    def _wrapped():
+        fig = fn()
+        return _plotly_ui(fig) if fig is not None else None
+
+    return _wrapped
+
+
 def _app_header() -> ui.TagList:
     """Page head assets. The maplibre engine also loads the vendored map libs + init JS."""
     items: list[Any] = [
@@ -1284,7 +1332,7 @@ def _app_header() -> ui.TagList:
             ui.include_js(vendor / "pmtiles.js"),
             ui.include_js(PANEL_DIR / "www" / "sacs_map.js"),
         ]
-    items += [_MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT]
+    items += [_PLOTLY_REQUIRE_SCRIPT, _MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT]
     return ui.TagList(*items)
 
 
@@ -1839,15 +1887,15 @@ def server(input, output, session):
     def explore_climate_table():
         return _explore_climate_table_view(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_seasonality():
         return analysis_charts.fig_seasonality(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_forecast_temperature():
         return analysis_charts.fig_forecast_temperature(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_forecast_heat_excess():
         return analysis_charts.fig_forecast_heat_excess(explore_summary())
 
@@ -1867,42 +1915,42 @@ def server(input, output, session):
     def attributable_cards():
         return _attributable_cards_view(analysis_meta())
 
-    @render_widget
+    @_render_plotly
     def dlnm_raw_bins():
         return analysis_charts.fig_raw_bins(
             analysis_store.dlnm_raw_bins(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_surface():
         return analysis_charts.fig_rr_surface(
             analysis_store.dlnm_rr_surface(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_lag0():
         return analysis_charts.fig_lag0(
             analysis_store.dlnm_rr_surface(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_cumulative():
         return analysis_charts.fig_cumulative(
             analysis_store.dlnm_rr_cumulative(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_lag_extreme():
         return analysis_charts.fig_lag_at_extreme(
             analysis_store.dlnm_lag_at_extreme(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_validation():
         return analysis_charts.fig_validation(
             analysis_store.dlnm_validation(analysis_municipality_code()),
