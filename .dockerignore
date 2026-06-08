@@ -1,0 +1,20 @@
+# Keep the build context (and image) small and reproducible.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.git/
+.env
+data/runtime/
+artifacts/
+mlruns/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.duckdb.wal
+*.duckdb.wal.1
+*.duckdb.tmp
+.DS_Store

@@ -1,0 +1,16 @@
+#.env
+*.duckdb
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+data/runtime/
+artifacts/
+*.sqlite
+*.db
+mlruns/
+.DS_Store
+painel_synth\data\analysis\v2\analysis.duckdb
+

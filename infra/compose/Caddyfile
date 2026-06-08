@@ -1,0 +1,21 @@
+# SACS_HOST controls the binding:
+#   Local Docker  : leave unset  → defaults to :80  (host port 8080 via compose)
+#   GCP VM (HTTPS): export SACS_HOST=sacs.seu-dominio.org  → Caddy auto-TLS
+{$SACS_HOST::80} {
+    handle_path /api/* {
+        reverse_proxy inference:8000
+    }
+
+    handle_path /painel* {
+        reverse_proxy panel:8050
+    }
+
+    handle_path /dev* {
+        reverse_proxy panel:8050
+    }
+
+    handle {
+        respond "SACS-Amazonia: use /painel ou /api/docs" 200
+    }
+}
+
