@@ -38,6 +38,7 @@ gcloud compute addresses describe sacs-panel-ip --region us-central1 \
 | IP externo | `34.122.129.34` (**estático**, reservado como `sacs-panel-ip`) |
 | Domínio / HTTPS | `climasus.app.br` + `www` — cert Let's Encrypt automático via Caddy |
 | Tuning de RAM | swap 1 GB (`/swapfile`, `swappiness=10`) + Google Ops Agent **desativado** |
+| Disco | **20 GB** pd-balanced (crescido de 10 GB para caber a imagem `all`; ver tabela de problemas) |
 | Usuário SSH (gcloud) | `Readone` (com sudo) |
 | Home do app | `/home/marlonresendefaria/painel_synth` |
 | SO | Debian/Ubuntu Linux |
@@ -297,6 +298,7 @@ gcloud compute ssh instance-20260607-205434 --zone us-central1-c --command "
 | Painel abrindo como HTML cru (sem CSS/JS) em `/painel` | `handle_path` removia `/painel`; o Shiny emite assets *relativos* (`lib/`, `assets/`, `geo/`, `websocket/`) que, sem barra final na URL, o navegador resolvia na raiz → caíam no `respond` catch-all do Caddy | Caddyfile redireciona `/painel` → `/painel/` (308). Só recriar o caddy (`up -d --force-recreate caddy`); **não precisa rebuild** |
 | `SACS_HOST` não aplicava; Caddy ficava em `:80` (HTTP-only) e o cert não saía | No `gcloud ssh --command "..."` pelo **PowerShell**, um `\$VAR` (ex.: `\$APP`) é comido pelo PowerShell → o `tee` escreveu o `.env` em `/.env` (raiz), não em `infra/compose/.env` | **Nunca** usar variável de shell (`$x`) dentro de `--command` no PowerShell; usar **caminho literal completo**. Conferir com `docker exec compose-caddy-1 printenv SACS_HOST` |
 | Cert HTTPS não saía / falhava o desafio | `SACS_HOST` setado antes do DNS apontar para o IP | Conferir `nslookup <domínio> 8.8.8.8 → IP` **antes** de recriar o caddy; só então setar `SACS_HOST` |
+| `docker load` enchia o disco (100%) / `growpart: command not found` | Imagem `all` (~1,4 GB tar + camada) não cabia no disco de 10 GB; Debian GCE não traz `growpart` | Disco 10→20 GB: `gcloud compute disks resize ... --size 20 --quiet`, depois na VM `sudo apt-get install -y cloud-guest-utils && sudo growpart /dev/sda 1 && sudo resize2fs /dev/sda1` (ao vivo, sem reboot). Alternativa: imagem enxuta `--build-arg EXTRAS=panel` |
 
 ---
 

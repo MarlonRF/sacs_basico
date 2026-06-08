@@ -651,6 +651,28 @@ sudo docker image prune -f      # remove imagens órfãs (após cada deploy)
 sudo docker system df           # ver uso de disco do Docker
 ```
 
+### Crescer o boot disk (sem downtime)
+
+O disco padrão de 10 GB **não comporta** a imagem `all` (~1,4 GB de tar + a camada nova no
+`docker load`). A produção foi crescida para **20 GB**. Resize é **ao vivo** (sem reboot),
+mas o GCP só aumenta o *bloco* — você precisa estender a **partição** e o **filesystem** à mão:
+
+```bash
+# 1. aumentar o disco no GCP (PERMANENTE — não dá para reduzir depois)
+gcloud compute disks resize instance-sacs --size 20 --zone us-central1-c --quiet
+# 2. na VM: estender partição + ext4 (growpart NÃO vem instalado no Debian GCE)
+gcloud compute ssh instance-sacs --zone us-central1-c --command "
+  sudo apt-get update -qq && sudo apt-get install -y -qq cloud-guest-utils
+  sudo growpart /dev/sda 1
+  sudo resize2fs /dev/sda1
+  df -h /
+"
+```
+
+> Custo: pd-standard ~US\$0,04/GB·mês (+10 GB ≈ +US\$0,40/mês). O disco **não pode ser
+> reduzido** depois — só crescer. Alternativa para evitar crescer: buildar a imagem enxuta
+> com `--build-arg EXTRAS=panel` (sem deps de inferência/treino), que cabe no disco de 10 GB.
+
 ### Upgrade de máquina (se a RAM virar gargalo de verdade)
 ```bash
 gcloud compute instances stop  instance-sacs --zone us-central1-c
