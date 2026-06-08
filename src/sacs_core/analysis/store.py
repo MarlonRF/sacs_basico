@@ -40,12 +40,18 @@ def v2_manifest_path() -> Path:
     return v2_dir() / V2_MANIFEST
 
 
+def get_v2_duckdb_url() -> str | None:
+    return os.environ.get("SACS_ANALYSIS_DUCKDB_URL")
+
+
 def v2_duckdb_path() -> Path:
     return v2_dir() / V2_DUCKDB
 
 
 @lru_cache(maxsize=1)
 def has_v2() -> bool:
+    if get_v2_duckdb_url():
+        return True
     return v2_manifest_path().exists() and v2_duckdb_path().exists()
 
 
@@ -75,9 +81,20 @@ def _query_df(sql: str, params: tuple[Any, ...] = ()) -> pd.DataFrame:
     try:
         import duckdb
 
-        with duckdb.connect(str(v2_duckdb_path()), read_only=True) as con:
-            return con.execute(sql, params).fetchdf()
-    except Exception:
+        url = get_v2_duckdb_url()
+        if url:
+            # Conexão remota (HTTPS)
+            with duckdb.connect(":memory:") as con:
+                con.execute("INSTALL httpfs; LOAD httpfs;")
+                con.execute(f"ATTACH '{url}' AS analysis_db (READ_ONLY);")
+                con.execute("USE analysis_db;")
+                return con.execute(sql, params).fetchdf()
+        else:
+            # Conexão local
+            with duckdb.connect(str(v2_duckdb_path()), read_only=True) as con:
+                return con.execute(sql, params).fetchdf()
+    except Exception as e:
+        print(f"Erro ao consultar duckdb: {e}")
         return _empty_df()
 
 
