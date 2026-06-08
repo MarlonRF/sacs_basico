@@ -486,6 +486,105 @@ gcloud compute ssh instance-sacs --zone us-central1-c --command "
 
 ---
 
+## 8.1 Alterar o painel SEM rebuild e SEM derrubar a VM/Docker
+
+Mudou **só código** do painel (`app.py`, um arquivo em `www/`, lógica em `src/sacs_core`)?
+Você **não** precisa rebuildar a imagem nem reiniciar a VM. Três métodos, do mais rápido ao
+mais permanente — use o **1** para iterar e o **3** para "fixar" no fim.
+
+> **Por que existe esse problema:** o código é copiado **para dentro da imagem** no build
+> (`COPY apps ./apps` no Dockerfile). Então a imagem que está rodando tem uma "foto" do
+> código. Mudar o arquivo local não muda o que roda na VM até você reenviar de algum jeito.
+
+### Método 1 — Hot-patch (rápido, sem rebuild) ⭐ para iterar
+
+Copia o arquivo para dentro do container em execução e reinicia **só** esse container
+(~10 s; a VM, o Docker e o Caddy continuam de pé):
+
+```powershell
+# 1. envie o arquivo alterado para /tmp na VM (caminho absoluto!)
+gcloud compute scp C:\Users\Readone\Desktop\PROJETOS\sacs\painel_synth\apps\panel\app.py `
+  instance-sacs:/tmp/app.py --zone us-central1-c
+# 2. copie para dentro do container e reinicie SÓ o painel
+gcloud compute ssh instance-sacs --zone us-central1-c --command "
+  sudo docker cp /tmp/app.py compose-panel-1:/app/apps/panel/app.py
+  sudo docker restart compose-panel-1
+"
+```
+
+Caminhos dentro do container (WORKDIR `/app`):
+
+| Arquivo no repo | Destino no container |
+|---|---|
+| `apps/panel/app.py` | `compose-panel-1:/app/apps/panel/app.py` |
+| `apps/panel/www/<arquivo>` | `compose-panel-1:/app/apps/panel/www/<arquivo>` |
+| `src/sacs_core/<arquivo>` | `compose-panel-1:/app/src/sacs_core/<arquivo>` |
+
+⚠️ **É efêmero.** O hot-patch vive na camada gravável do container. Sobrevive a
+`docker restart`, mas **some** se o container for recriado (`up -d --force-recreate`, ou
+`docker load` de uma imagem nova). Por isso: **sempre comite a mudança no repo** e, quando
+quiser torná-la definitiva, rebuilde (Método 3).
+
+### Método 2 — Bind-mount (sustentável, para fases de muita iteração)
+
+Monta o código do host **por cima** da imagem. Aí cada mudança vira só "enviar arquivo +
+reiniciar o painel", sem `docker cp`. Setup uma vez:
+
+1. No `docker-compose.yml`, serviço `panel`, adicione os volumes do código:
+
+   ```yaml
+   panel:
+     volumes:
+       - runtime_data:/app/data/runtime
+       - ../../apps:/app/apps:ro      # código do painel (inclui www/)
+       - ../../src:/app/src:ro        # só se mexer no core
+   ```
+
+2. Garanta que o código exista na VM (uma vez) — empacote e envie (evita `scp --recurse`,
+   que é bugado no Windows):
+
+   ```powershell
+   cd C:\Users\Readone\Desktop\PROJETOS\sacs\painel_synth
+   tar -czf apps.tgz apps src
+   gcloud compute scp apps.tgz instance-sacs:/tmp/ --zone us-central1-c
+   gcloud compute ssh instance-sacs --zone us-central1-c --command "
+     sudo tar -xzf /tmp/apps.tgz -C /home/marlonresendefaria/painel_synth/
+   "
+   ```
+
+3. Recrie o painel: `sudo docker compose -f infra/compose/docker-compose.yml up -d --force-recreate panel`.
+
+Depois, cada alteração = `scp` do arquivo para o path montado + `sudo docker compose
+restart panel`. **Trade-off:** o código rodando passa a ser o do host (pode divergir da
+imagem). Mantenha o repo como fonte da verdade e rebuilde de tempos em tempos.
+
+### Método 3 — Rebuild (canônico, permanente)
+
+A única forma de "assar" a mudança **na imagem** (sobrevive a qualquer recriação). É o
+fluxo da seção 8: build no Windows → `docker save` → `scp` → `docker load` →
+`up -d --force-recreate panel`. Faça ao fechar um conjunto de mudanças.
+
+### Resumo
+
+| Mudou | Método | Rebuild? | O que reinicia |
+|---|---|---|---|
+| 1 arquivo, teste rápido | 1 (hot-patch) | não | só o container `panel` (~10 s) |
+| Iteração intensa | 2 (bind-mount) | não | só o `panel` no restart |
+| Dependência (`pyproject.toml`) ou versão final | 3 (rebuild) | **sim** | só o `panel` no `load`/recreate |
+
+> Em **todos** os métodos a **VM, o Docker e o Caddy continuam no ar**. "Derrubar a VM"
+> nunca é necessário para mexer no painel — no máximo o container `panel` pisca por alguns
+> segundos enquanto o Shiny reinicia.
+
+### Exemplo real: o modal de aviso MVP
+
+O aviso "Versão MVP e Dados Sintéticos" foi adicionado assim, com o painel no ar:
+`_MVP_NOTICE_MODAL` + `_MVP_NOTICE_SCRIPT` em `apps/panel/app.py` (modal Bootstrap +
+`sessionStorage` → aparece 1× por sessão do navegador), depois **Método 1** (hot-patch).
+Zero rebuild, ~10 s de restart do painel.
+
+---
+
 ## 9. Diagnóstico rápido
 
 ```bash

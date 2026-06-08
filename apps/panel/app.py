@@ -1204,6 +1204,58 @@ def _about_page() -> ui.Tag:
     )
 
 
+# MVP / synthetic-data notice shown once per browser session (gated by sessionStorage).
+# Pure client-side: a Bootstrap 5 modal (bundled by Shiny) + a small script. No server
+# logic, so it never touches the websocket and survives page reloads within a session.
+_MVP_NOTICE_MODAL = ui.HTML(
+    """
+<div class="modal fade" id="sacsMvpNotice" tabindex="-1" aria-labelledby="sacsMvpNoticeTitle"
+     aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="sacsMvpNoticeTitle">Aviso de Versão MVP e Dados Sintéticos</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p>Bem-vindo à versão inicial desta plataforma. Este site é um Produto Mínimo Viável (MVP).</p>
+        <p>Para fins de validação e testes, informamos que todos os dados aqui presentes são
+        <strong>sintéticos</strong>. Eles foram gerados artificialmente e não correspondem a
+        métricas, informações espaciais ou eventos reais. Nenhuma análise ou decisão deve ser
+        fundamentada nas informações exibidas nesta versão.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendi</button>
+      </div>
+    </div>
+  </div>
+</div>
+"""
+)
+
+# Show the modal once per session. Retries briefly until Bootstrap's JS is loaded.
+_MVP_NOTICE_SCRIPT = ui.tags.script(
+    """
+(function () {
+  var KEY = 'sacs_mvp_notice_seen';
+  function seen() { try { return sessionStorage.getItem(KEY); } catch (e) { return false; } }
+  function mark() { try { sessionStorage.setItem(KEY, '1'); } catch (e) {} }
+  function tryShow(n) {
+    if (seen()) return;
+    var el = document.getElementById('sacsMvpNotice');
+    if (el && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      bootstrap.Modal.getOrCreateInstance(el).show();
+      mark();
+      return;
+    }
+    if (n > 0) { setTimeout(function () { tryShow(n - 1); }, 200); }
+  }
+  window.addEventListener('load', function () { tryShow(15); });
+})();
+"""
+)
+
+
 def _app_header() -> ui.TagList:
     """Page head assets. The maplibre engine also loads the vendored map libs + init JS."""
     items: list[Any] = [
@@ -1232,6 +1284,7 @@ def _app_header() -> ui.TagList:
             ui.include_js(vendor / "pmtiles.js"),
             ui.include_js(PANEL_DIR / "www" / "sacs_map.js"),
         ]
+    items += [_MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT]
     return ui.TagList(*items)
 
 
