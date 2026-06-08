@@ -14,3 +14,7 @@ mlruns/
 .DS_Store
 painel_synth\data\analysis\v2\analysis.duckdb
 
+# Docker image export artifact (~820 MB) — gerado por `docker save`, nunca versionar
+panel.tar
+*.tar
+
