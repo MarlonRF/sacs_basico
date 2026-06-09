@@ -33,7 +33,7 @@ python -m venv .venv
 pip install -e ".[all]"
 Copy-Item .env.example .env
 
-# Popula o banco com dados sintéticos
+# Popula o banco de alertas (necessário para o mapa e a tabela Home)
 sacs-seed-synthetic
 
 # Inicia o painel
@@ -41,6 +41,10 @@ shiny run apps/panel/app.py --reload --port 8050
 ```
 
 Painel disponível em: <http://127.0.0.1:8050>
+
+> **Dados analíticos (páginas Explorar e Análise):** o `.env.example` já aponta
+> `SACS_ANALYSIS_DUCKDB_URL` para o banco pré-computado em GCS. O painel lê esse
+> arquivo automaticamente via HTTPS — nenhuma ação adicional é necessária.
 
 ### Com Docker Compose
 
@@ -109,12 +113,20 @@ O schema completo está em [`src/sacs_core/schemas.py`](src/sacs_core/schemas.py
 
 ## Variáveis de ambiente
 
-Copie `.env.example` para `.env` e ajuste conforme necessário:
+Copie `.env.example` para `.env`. As principais variáveis:
 
 ```env
-SACS_MAP_SCOPE=brasil          # brasil | amazonia
-SACS_MAP_ENGINE=plotly         # plotly | maplibre
-SACS_MAP_AUTOREFRESH_SECONDS=0 # 0 = sem auto-refresh
+# Banco de dados analítico pré-computado (Explorar + Análise)
+SACS_ANALYSIS_DUCKDB_URL=https://storage.googleapis.com/climasus/analysis.duckdb
+
+# Escopo do mapa: brasil (padrão) | amazonia
+SACS_MAP_SCOPE=brasil
+
+# Motor do mapa: plotly | maplibre
+SACS_MAP_ENGINE=maplibre
+
+# 0 = sem auto-refresh (dados sintéticos são estáticos)
+SACS_MAP_AUTOREFRESH_SECONDS=0
 ```
 
 ---
