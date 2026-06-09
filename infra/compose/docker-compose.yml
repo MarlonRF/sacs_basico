@@ -95,6 +95,8 @@ services:
       AWS_ACCESS_KEY_ID: minio
       AWS_SECRET_ACCESS_KEY: minio123
       AWS_DEFAULT_REGION: us-east-1
+      # Banco analitico remoto via DuckDB httpfs (override no .env se trocar de bucket)
+      SACS_ANALYSIS_DUCKDB_URL: "${SACS_ANALYSIS_DUCKDB_URL:-https://storage.googleapis.com/climasus/analysis.duckdb}"
     volumes:
       - runtime_data:/app/data/runtime
       - model_artifacts:/app/artifacts
@@ -117,11 +119,11 @@ services:
       - model_artifacts:/app/artifacts
     command: ["uvicorn", "services.inference.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
-  paimage: sacs-panel:latest
+  panel:
+    image: sacs-panel:latest
     # build:
     #   context: ../..
-    #   context: ../..
-      dockerfile: infra/compose/Dockerfile
+    #   dockerfile: infra/compose/Dockerfile
     restart: unless-stopped
     depends_on:
       seed:
@@ -134,9 +136,11 @@ services:
     command: ["shiny", "run", "apps/panel/app.py", "--host", "0.0.0.0", "--port", "8050"]
 
   dagster:
-    build:
-      context: ../..
-      dockerfile: infra/compose/Dockerfile
+    image: sacs-panel:latest
+    # build:
+    #   context: ../..
+    #   dockerfile: infra/compose/Dockerfile
+    profiles: ["dagster"]
     restart: unless-stopped
     depends_on:
       seed:
@@ -158,9 +162,10 @@ services:
       ]
 
   training:
-    build:
-      context: ../..
-      dockerfile: infra/compose/Dockerfile
+    image: sacs-panel:latest
+    # build:
+    #   context: ../..
+    #   dockerfile: infra/compose/Dockerfile
     profiles: ["training"]
     depends_on:
       mlflow:

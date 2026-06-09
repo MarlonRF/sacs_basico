@@ -1,58 +1,136 @@
-# SACS-Amazonia synthetic MVP
+# SACS-Amazônia — Painel de Monitoramento
 
-Projeto operacional inicial do SACS-Amazonia, com painel em Shiny for Python, dados sinteticos e simulacao local da arquitetura em 5 VMs.
+Painel interativo para visualização e análise de alertas de ondas de calor no Brasil, com ênfase na Amazônia Legal.
 
-## Objetivo
+Desenvolvido pela **Fiocruz Rondônia** e **INCT Conexão**, como parte do projeto [ClimaSUS](https://climasus.github.io/).
 
-Este repositorio comeca pelo painel e pelos contratos de dados. Os demais componentes existem como servicos mockados para que a topologia evolua sem reescrever o painel:
+> **MVP com dados sintéticos.** Esta versão usa dados gerados artificialmente para validação da arquitetura. Nenhuma análise ou decisão deve ser baseada nas informações exibidas.
 
-- VM1: pipeline Dagster sintetico.
-- VM2: estado compartilhado, com Postgres, MinIO e MLflow no Docker Compose.
-- VM3: treino dummy com scikit-learn e MLflow.
-- VM4: FastAPI de inferencia mockada.
-- VM5: Shiny for Python lendo alertas prontos.
+---
 
-## Desenvolvimento sem Docker
+## O que é o SACS
+
+O **Sistema de Alerta de Clima e Saúde (SACS)** monitora condições climáticas extremas em todo o Brasil, com atenção especial à Amazônia Legal. Integrando temperatura, Índice de Calor (HI) e risco de mortalidade, o sistema gera alertas por município com horizonte de previsão de até 7 dias.
+
+**Demonstração:** [climasus.app.br/painel](https://climasus.app.br/painel/)
+
+---
+
+## Pré-requisitos
+
+- Python 3.11+
+- (Opcional) Docker e Docker Compose
+
+---
+
+## Instalação e execução local
+
+### Sem Docker
 
 ```powershell
-cd C:\Users\Readone\Desktop\sacs\climasys_synthetic_data
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[all]"
 Copy-Item .env.example .env
+
+# Popula o banco com dados sintéticos
 sacs-seed-synthetic
-uvicorn services.inference.main:app --reload --port 8000
+
+# Inicia o painel
 shiny run apps/panel/app.py --reload --port 8050
 ```
 
-Painel: <http://127.0.0.1:8050>
-API: <http://127.0.0.1:8000/docs>
+Painel disponível em: <http://127.0.0.1:8050>
 
-## Desenvolvimento com Docker Compose
+### Com Docker Compose
 
-```powershell
-cd C:\Users\Readone\Desktop\sacs\climasys_synthetic_data
+```bash
 docker compose -f infra/compose/docker-compose.yml up --build
 ```
 
-Servicos principais:
+Painel disponível em: <http://localhost:8050>
 
-- Painel: <http://localhost:8050>
-- API: <http://localhost:8000/docs>
-- MLflow: <http://localhost:5000>
-- MinIO console: <http://localhost:9001>
-- Dagster: <http://localhost:3000>
+---
 
-## Contrato minimo de alerta
+## Estrutura do projeto
 
-O painel consome registros com estes campos:
+```text
+painel_synth/
+├── apps/
+│   └── panel/
+│       ├── app.py          # UI e lógica do servidor (Shiny for Python)
+│       └── www/            # Assets estáticos (CSS, JS, logos, ícones)
+├── src/
+│   └── sacs_core/
+│       ├── analysis/       # Gráficos DLNM e store de dados analíticos
+│       ├── db.py           # Acesso ao banco de alertas
+│       ├── geo.py          # Geometrias, mapa e severidade hex
+│       ├── hhws.py         # Métricas do classificador HHWS
+│       ├── schemas.py      # Contratos de dados (Pydantic)
+│       ├── severity.py     # Labels e ordenação de severidade
+│       └── synthetic/      # Geração de dados sintéticos
+├── infra/
+│   └── compose/            # Docker Compose do painel
+├── pyproject.toml          # Dependências e configuração do pacote
+└── .env.example            # Variáveis de ambiente necessárias
+```
 
-- `alert_id`, `municipality_code`, `municipality_name`, `uf`
-- `valid_from`, `valid_to`, `severity`, `status`
-- `temperature_c`, `heat_index_c`, `expected_hospitalizations`, `expected_deaths`
-- `model_name`, `model_version`, `created_at`
+---
 
-## Estado atual
+## Contrato mínimo de alerta
 
-Este primeiro corte usa SQLite para o dado funcional do painel/API. O Compose ja sobe Postgres, MinIO e MLflow para simular a VM2, mas a troca SQLite -> Postgres fica para a proxima integracao.
+O painel consome registros com os seguintes campos:
 
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `municipality_code` | `str` | Código IBGE (7 dígitos) |
+| `municipality_name` | `str` | Nome do município |
+| `uf` | `str` | Sigla do estado (ex: `"RO"`) |
+| `valid_from` | `datetime` | Início da validade do alerta |
+| `severity` | `enum` | `green` · `yellow` · `orange` · `red` · `extreme` |
+| `heat_index_c` | `float` | Índice de calor em °C |
+| `excess_mort_pct` | `float` | Excesso de mortalidade estimado (%) |
+
+O schema completo está em [`src/sacs_core/schemas.py`](src/sacs_core/schemas.py).
+
+---
+
+## Páginas do painel
+
+| Página | Descrição |
+| --- | --- |
+| **Home** | Mapa de severidade por município + tabela filtrada por estado |
+| **Explorar dados** | Tabela climática, ciclo sazonal e previsão de temperatura/HI |
+| **Análise** | Modelos DLNM (superfície RR, lag, cumulativo) e métricas HHWS |
+| **Futuras Melhorias** | Roadmap público e link para formulário de feedback |
+| **Sobre** | Equipe e apoiadores |
+
+---
+
+## Variáveis de ambiente
+
+Copie `.env.example` para `.env` e ajuste conforme necessário:
+
+```env
+SACS_MAP_SCOPE=brasil          # brasil | amazonia
+SACS_MAP_ENGINE=plotly         # plotly | maplibre
+SACS_MAP_AUTOREFRESH_SECONDS=0 # 0 = sem auto-refresh
+```
+
+---
+
+## Contribuir e reportar
+
+Para reportar bugs ou enviar sugestões: [formulário de feedback](https://forms.gle/2rhXA1hJRoRmHLfr9)
+
+---
+
+## Equipe
+
+| Nome | Papel | Instituição |
+| --- | --- | --- |
+| Dr. Max Anjos | Coordenador e Mantenedor Principal | FIOCRUZ Rondônia (CCSRO) |
+| Marlon Resende Faria | Desenvolvedor Sênior R/Python | Universidade de São Paulo (USP) |
+| Andrey Araújo | Contribuidor | INCT-CONEXÃO |
+| Thauã Menezes | Contribuidor | INCT-CONEXÃO |
+| Nathalia Albuquerque | Contribuidora | INCT-CONEXÃO |

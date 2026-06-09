@@ -1,3 +1,0 @@
-load_from:
-  - python_module: sacs_pipeline.definitions
-

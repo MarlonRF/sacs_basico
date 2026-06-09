@@ -1,2 +1,0 @@
-"""Inference API service."""
-
