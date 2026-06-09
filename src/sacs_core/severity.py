@@ -20,8 +20,8 @@ SEVERITY_RANK: dict[str, int] = {
 
 SEVERITY_LABELS: dict[str, str] = {
     "green": "Normal",
-    "yellow": "Atencao",
+    "yellow": "Atenção",
     "orange": "Aviso",
-    "red": "Emergencia",
+    "red": "Emergência",
     "extreme": "Extrema",
 }

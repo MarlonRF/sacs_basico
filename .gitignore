@@ -1,16 +1,36 @@
-#.env
-*.duckdb
+# Credenciais e configuração local
+.env
+
+# Dados (não versionar — gerados localmente ou pelo pipeline)
+data/
+
+# Componentes fora do escopo do painel
+orchestration/
+services/
+
+# Artefatos de build e runtime
 .venv/
 __pycache__/
 *.py[cod]
+*.pyo
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-data/runtime/
 artifacts/
+mlruns/
+
+# Bancos de dados locais
+*.duckdb
 *.sqlite
 *.db
-mlruns/
-.DS_Store
-painel_synth\data\analysis\v2\analysis.duckdb
 
+# Exports de imagem Docker (~820 MB) — nunca versionar
+panel.tar
+*.tar
+
+# Documentação interna
+/docs
+
+# OS
+.DS_Store
+Thumbs.db

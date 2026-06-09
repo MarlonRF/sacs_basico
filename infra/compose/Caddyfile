@@ -2,20 +2,30 @@
 #   Local Docker  : leave unset  → defaults to :80  (host port 8080 via compose)
 #   GCP VM (HTTPS): export SACS_HOST=sacs.seu-dominio.org  → Caddy auto-TLS
 {$SACS_HOST::80} {
-    handle_path /api/* {
-        reverse_proxy inference:8000
-    }
+	handle_path /api/* {
+		reverse_proxy inference:8000
+	}
 
-    handle_path /painel* {
-        reverse_proxy panel:8050
-    }
+	# The Shiny panel emits RELATIVE asset URLs (lib/, assets/, geo/, websocket/).
+	# The browser resolves those against the document URL, so they only land under
+	# the subpath when the URL ends in a slash. Without this redirect, visiting
+	# /painel (no slash) makes every CSS/JS/tile request resolve to the domain root,
+	# where the catch-all below returns plain text — so the page renders as raw,
+	# unstyled HTML. Redirect the bare path to its trailing-slash form first.
+	@bare_subpath path /painel /dev
+	handle @bare_subpath {
+		redir {http.request.uri.path}/ 308
+	}
 
-    handle_path /dev* {
-        reverse_proxy panel:8050
-    }
+	handle_path /painel/* {
+		reverse_proxy panel:8050
+	}
 
-    handle {
-        respond "SACS-Amazonia: use /painel ou /api/docs" 200
-    }
+	handle_path /dev/* {
+		reverse_proxy panel:8050
+	}
+
+	handle {
+		respond "SACS-Amazonia: use /painel/ ou /api/docs" 200
+	}
 }
-

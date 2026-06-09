@@ -12,8 +12,10 @@ Performance notes:
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import math
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -95,8 +97,23 @@ PROJECT_DEVELOPERS = [
         "linkedin": None,
         "github": "https://github.com/thauamenezez",
     },
+    {
+        "name": "Nathalia Albuquerque",
+        "role": "Contribuidor do Projeto",
+        "institution": "INCT-CONEXÃO",
+        "linkedin": None,
+        "github": None,
+    },
 ]
 SEVERITY_KEYS = ["green", "yellow", "orange", "red", "extreme"]
+
+SEVERITY_CRITERIA: dict[str, str] = {
+    "green": "Normal: Condições climáticas dentro do esperado. Sem risco adicional identificado para a população.",
+    "yellow": "Atenção: Calor moderado. Grupos vulneráveis (idosos, crianças, trabalhadores externos) devem redobrar cuidados.",
+    "orange": "Aviso: Calor elevado com potencial impacto à saúde. Recomenda-se atenção preventiva das equipes de saúde.",
+    "red": "Emergência: Calor intenso com risco alto de mortalidade. Acionar protocolos de resposta em saúde.",
+    "extreme": "Extrema: Evento de calor extremo. Mobilização máxima dos sistemas de saúde e proteção civil.",
+}
 
 
 def _bootstrap_db_once() -> None:
@@ -106,6 +123,36 @@ def _bootstrap_db_once() -> None:
 
 
 _bootstrap_db_once()
+
+
+# --------------------------------------------------------------------------- #
+# Municipality choices cache — populated at startup for instant UF switching
+# --------------------------------------------------------------------------- #
+_MUNI_CHOICES_V2: dict[str | None, dict[str, str]] = {}
+
+
+def _get_muni_choices_v2(uf: str | None) -> dict[str, str]:
+    key = uf if uf not in (None, "Todas") else None
+    if key not in _MUNI_CHOICES_V2:
+        summary = analysis_store.municipalities_for_uf(uf)
+        if not summary.empty and "municipality_code" in summary.columns:
+            _MUNI_CHOICES_V2[key] = {
+                str(row.municipality_code): f"{row.municipality_name}/{row.uf}"
+                for row in summary.itertuples()
+            }
+        else:
+            _MUNI_CHOICES_V2[key] = {}
+    return _MUNI_CHOICES_V2[key]
+
+
+def _prewarm_muni_cache() -> None:
+    if analysis_store.data_mode() != "v2":
+        return
+    for uf in analysis_store.available_ufs():
+        _get_muni_choices_v2(uf)
+
+
+_prewarm_muni_cache()
 
 
 # --------------------------------------------------------------------------- #
@@ -164,7 +211,7 @@ def _municipality_summary(df: pd.DataFrame) -> pd.DataFrame:
             "Municipio": latest["municipality_name"].to_numpy(),
             "UF": latest["uf"].to_numpy(),
             "Severidade": latest["severity"].map(lambda s: SEVERITY_LABELS.get(s, s)).to_numpy(),
-            "HI (C)": latest["heat_index_c"].round(1).to_numpy(),
+            "HI (°C)": latest["heat_index_c"].round(1).to_numpy(),
             "Excesso (%)": latest["excess_mort_pct"].round(1).to_numpy(),
         }
     )
@@ -297,7 +344,7 @@ def _build_map(alerts: list[AlertRecord], features: dict[str, Any]) -> go.Figure
         )
     )
     fig.update_layout(
-        map_style=SETTINGS.map_style,
+        map_style="carto-positron",
         map_center=center,
         map_zoom=zoom,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},
@@ -308,13 +355,13 @@ def _build_map(alerts: list[AlertRecord], features: dict[str, Any]) -> go.Figure
 
 def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | None) -> go.Figure:
     if not code:
-        return _empty_figure("Selecione um municipio na tabela")
+        return _empty_figure("Selecione um município na tabela")
     df = records if isinstance(records, pd.DataFrame) else _alerts_frame(records)
     if df.empty:
-        return _empty_figure("Sem dados para o municipio")
+        return _empty_figure("Sem dados para o município")
     sub = df[df["municipality_code"] == code].sort_values("valid_from")
     if sub.empty:
-        return _empty_figure("Sem dados para o municipio")
+        return _empty_figure("Sem dados para o município")
     name = f"{sub['municipality_name'].iloc[0]}/{sub['uf'].iloc[0]}"
     fig = go.Figure()
     fig.add_trace(
@@ -322,7 +369,7 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
             x=sub["date"],
             y=sub["heat_index_c"],
             mode="lines+markers",
-            name="Indice de calor",
+            name="Índice de calor",
             line={"color": geo.SEVERITY_HEX["orange"]},
             marker={"size": 6},
         )
@@ -338,7 +385,7 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
         )
     )
     fig.update_layout(
-        title=f"Serie temporal — {name}",
+        title=f"Série temporal — {name}",
         template="plotly_white",
         height=520,
         margin={"r": 20, "t": 56, "l": 20, "b": 60},
@@ -352,19 +399,19 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
 def _municipality_series_view(records: list[AlertRecord], code: str | None) -> ui.Tag:
     if not code:
         return ui.tags.div(
-            ui.tags.p("Selecione um municipio na tabela.", class_="empty-state"),
+            ui.tags.p("Selecione um município na tabela.", class_="empty-state"),
             class_="series-placeholder",
         )
     df = _alerts_frame(records)
     if df.empty:
         return ui.tags.div(
-            ui.tags.p("Sem dados para o municipio.", class_="empty-state"),
+            ui.tags.p("Sem dados para o município.", class_="empty-state"),
             class_="series-placeholder",
         )
     sub = df[df["municipality_code"] == code].sort_values("valid_from")
     if sub.empty:
         return ui.tags.div(
-            ui.tags.p("Sem dados para o municipio.", class_="empty-state"),
+            ui.tags.p("Sem dados para o município.", class_="empty-state"),
             class_="series-placeholder",
         )
 
@@ -434,7 +481,7 @@ def _municipality_series_view(records: list[AlertRecord], code: str | None) -> u
         ui.tags.div(
             ui.tags.span(
                 ui.tags.span(class_="legend-swatch", style=f"background:{geo.SEVERITY_HEX['orange']};"),
-                "Indice de calor",
+                "Índice de calor",
                 class_="series-legend-item",
             ),
             ui.tags.span(
@@ -451,6 +498,14 @@ def _municipality_series_view(records: list[AlertRecord], code: str | None) -> u
 # --------------------------------------------------------------------------- #
 # UI fragment helpers
 # --------------------------------------------------------------------------- #
+def _help_icon(tip: str) -> ui.Tag:
+    return ui.tags.span(
+        ui.tags.span("?", class_="help-icon"),
+        ui.tags.span(tip, class_="help-tooltip"),
+        class_="help-wrap",
+    )
+
+
 def _severity_badge(severity: str | None) -> ui.Tag:
     if not severity:
         return ui.tags.span("-")
@@ -507,17 +562,11 @@ def _severity_legend() -> ui.Tag:
         ui.tags.div(
             ui.tags.span(class_="legend-swatch", style=f"background:{geo.SEVERITY_HEX[k]};"),
             ui.tags.span(SEVERITY_LABELS[k]),
+            _help_icon(SEVERITY_CRITERIA[k]),
             class_="legend-item",
         )
         for k in SEVERITY_KEYS
     ]
-    items.append(
-        ui.tags.div(
-            ui.tags.span(class_="legend-swatch", style=f"background:{geo.NO_ALERT_HEX};"),
-            ui.tags.span("Sem alerta"),
-            class_="legend-item",
-        )
-    )
     return ui.tags.div(*items, class_="severity-legend")
 
 
@@ -673,8 +722,8 @@ def _home_top_table_view(df: pd.DataFrame) -> ui.Tag:
                 ui.tags.th("#"),
                 ui.tags.th("Município"),
                 ui.tags.th("Severidade"),
-                ui.tags.th("HI"),
-                ui.tags.th("Excesso"),
+                ui.tags.th("HI (°C)"),
+                ui.tags.th("Excesso (%)"),
             )
         ),
         ui.tags.tbody(*rows),
@@ -725,10 +774,7 @@ def _explore_context_view(
     if not explore and not meta:
         return ui.tags.p("Contexto de dados não encontrado.", class_="empty-state")
     muni = (meta or {}).get("analysis_municipio") or {}
-    sources = (explore or {}).get("sources_label")
-    if not sources:
-        source_values = (meta or {}).get("sources") or ["IBGE", "DataSUS"]
-        sources = ", ".join(str(item) for item in source_values)
+    sources = "IBGE; Simulados a partir de dados reais do INMET e DataSUS"
     return ui.tags.div(
         ui.tags.div(
             ui.tags.span("Município de análise", class_="section-label"),
@@ -766,6 +812,7 @@ def _explore_kpis_view(explore: dict[str, Any] | None) -> ui.Tag:
     sus = explore.get("sus") or {}
     max_severity = explore.get("max_severity") or {}
     return ui.layout_columns(
+        _kpi_card("Período", _format_date_range(explore.get("date_range")), "#3B82F6"),
         _kpi_card("Total de óbitos", _format_number(sus.get("total_obitos")), "#EF4444"),
         _kpi_card(
             "Total de internações",
@@ -777,27 +824,26 @@ def _explore_kpis_view(explore: dict[str, Any] | None) -> ui.Tag:
             str(max_severity.get("severity_label") or "-"),
             str(max_severity.get("severity_hex") or "#00CC6A"),
         ),
-        _kpi_card("Período", _format_date_range(explore.get("date_range")), "#3B82F6"),
         col_widths=[3, 3, 3, 3],
     )
 
 
 def _climate_var_label(name: str) -> str:
     labels = {
-        "temperatura_media": "Temperatura média",
-        "temperature_mean": "Temperatura média",
-        "temperatura_min": "Temperatura mínima",
-        "temperature_min": "Temperatura mínima",
-        "temperatura_max": "Temperatura máxima",
-        "temperature_max": "Temperatura máxima",
-        "umidade_media": "Umidade média",
-        "humidity_mean": "Umidade média",
-        "precipitacao_mm": "Precipitação",
-        "precipitation_mm": "Precipitação",
-        "radiacao_kj_m2": "Radiação",
-        "radiation_kj_m2": "Radiação",
-        "heat_index": "Índice de calor",
-        "excess_mort_pct": "Excesso de óbitos",
+        "temperatura_media": "Temperatura média (°C)",
+        "temperature_mean": "Temperatura média (°C)",
+        "temperatura_min": "Temperatura mínima (°C)",
+        "temperature_min": "Temperatura mínima (°C)",
+        "temperatura_max": "Temperatura máxima (°C)",
+        "temperature_max": "Temperatura máxima (°C)",
+        "umidade_media": "Umidade relativa (%)",
+        "humidity_mean": "Umidade relativa (%)",
+        "precipitacao_mm": "Precipitação (mm)",
+        "precipitation_mm": "Precipitação (mm)",
+        "radiacao_kj_m2": "Radiação solar (kJ/m²)",
+        "radiation_kj_m2": "Radiação solar (kJ/m²)",
+        "heat_index": "Índice de calor — HI (°C)",
+        "excess_mort_pct": "Excesso de óbitos (%)",
     }
     return labels.get(name, name.replace("_", " ").capitalize())
 
@@ -819,7 +865,7 @@ def _explore_climate_table_view(explore: dict[str, Any] | None) -> ui.Tag:
     for name, stats in clima.items():
         rows.append(
             ui.tags.tr(
-                ui.tags.th(str((stats or {}).get("label") or _climate_var_label(str(name)))),
+                ui.tags.th(_climate_var_label(str(name))),
                 *[ui.tags.td(_format_number((stats or {}).get(key), 2)) for key, _ in stat_cols],
             )
         )
@@ -879,8 +925,10 @@ def _attributable_cards_view(meta: dict[str, Any] | None) -> ui.Tag:
 
 HOW_TO = {
     "explore_climate": [
-        "A tabela resume a distribuição das variáveis climáticas usadas na análise. Leia a mediana como o valor típico e compare p25/p75 para entender a variação usual; mínimos e máximos indicam eventos menos frequentes.",
-        "A temperatura média diária é a principal exposição dos modelos de clima e saúde. Um município com maior amplitude térmica ou extremos mais altos tende a exigir atenção especial na interpretação dos riscos.",
+        "A tabela resume a distribuição das variáveis climáticas usadas na análise. Leia a mediana como o valor típico; mínimos e máximos indicam eventos menos frequentes.",
+        "Temperatura média diária (°C): principal exposição dos modelos de clima e saúde. Um município com maior amplitude térmica ou extremos mais altos tende a exigir atenção especial.",
+        "HI (Índice de Calor, °C): combina temperatura do ar e umidade relativa para estimar como o organismo humano percebe o calor. Valores acima de 40 °C indicam risco elevado à saúde, independentemente da temperatura seca.",
+        "Excesso de óbitos (%): estimativa do aumento percentual na mortalidade associado à exposição térmica em relação à mortalidade esperada em condições de temperatura moderada.",
     ],
     "explore_forecast": [
         "O gráfico mostra como a incerteza da previsão muda conforme o horizonte aumenta. Em geral, previsões para os próximos dias são mais estáveis que previsões mais distantes.",
@@ -930,7 +978,7 @@ def _chart_card(title: str, output_id: str, helper_key: str, full: bool = False)
         )
     return ui.card(
         ui.card_header(title),
-        output_widget(output_id),
+        ui.output_ui(output_id),
         *extra,
         _how_to(HOW_TO[helper_key]),
         class_=class_name,
@@ -950,24 +998,24 @@ def _explore_page() -> ui.Tag:
                 class_="explore-card",
             ),
             ui.card(
-                ui.card_header("Gráfico X - Ciclo sazonal"),
-                output_widget("explore_seasonality"),
+                ui.card_header("Gráfico 1 - Ciclo sazonal"),
+                ui.output_ui("explore_seasonality"),
                 class_="explore-card",
             ),
             col_widths=[6, 6],
         ),
         ui.layout_columns(
             ui.card(
-                ui.card_header("Gráfico X - Previsão da temperatura para os próximos 7 dias (c/ banda de IC)"),
-                output_widget("explore_forecast_temperature"),
+                ui.card_header("Gráfico 2 - Previsão da temperatura para os próximos 7 dias (c/ banda de IC)"),
+                ui.output_ui("explore_forecast_temperature"),
                 _how_to(HOW_TO["explore_forecast"]),
                 class_="explore-card",
             ),
             ui.card(
                 ui.card_header(
-                    "Gráfico X - Previsão do Índice de calor (HI) e Excesso de óbitos (%) para os próximos 7 dias"
+                    "Gráfico 3 - Previsão do Índice de calor (HI) e Excesso de óbitos (%) para os próximos 7 dias"
                 ),
-                output_widget("explore_forecast_heat_excess"),
+                ui.output_ui("explore_forecast_heat_excess"),
                 _how_to(HOW_TO["explore_forecast"]),
                 class_="explore-card",
             ),
@@ -985,32 +1033,32 @@ def _analysis_page() -> ui.Tag:
                 ui.output_ui("analysis_context_dlnm"),
                 ui.tags.div(
                     _chart_card(
-                        "Gráfico 1 - Óbitos médios diários pela temperatura média",
+                        "Gráfico 4 - Óbitos médios diários pela temperatura média",
                         "dlnm_raw_bins",
                         "raw_bins",
                     ),
                     _chart_card(
-                        "Gráfico 2 - Risco relativo (RR) de acordo com o lag (dias) pela temperatura média (°C)",
+                        "Gráfico 5 - Risco relativo (RR) de acordo com o lag (dias) pela temperatura média (°C)",
                         "dlnm_surface",
                         "surface",
                     ),
                     _chart_card(
-                        "Gráfico 3 - Risco relativo (RR) imediato pela temperatura média (°C)",
+                        "Gráfico 6 - Risco relativo (RR) imediato pela temperatura média (°C)",
                         "dlnm_lag0",
                         "lag0",
                     ),
                     _chart_card(
-                        "Gráfico 4 - Risco relativo (RR) cumulativo pela temperatura média (°C) de 0 a 21 dias",
+                        "Gráfico 7 - Risco relativo (RR) cumulativo pela temperatura média (°C) de 0 a 21 dias",
                         "dlnm_cumulative",
                         "cumulative",
                     ),
                     _chart_card(
-                        "Gráfico 5 - Risco relativo (RR) ao longo dos dias no calor extremo",
+                        "Gráfico 8 - Risco relativo (RR) ao longo dos dias no calor extremo",
                         "dlnm_lag_extreme",
                         "lag_extreme",
                     ),
                     _chart_card(
-                        "Gráfico 6 - Comparação do DLNM ajustado vs curva verdadeira",
+                        "Gráfico 9 - Comparação do DLNM ajustado vs curva verdadeira",
                         "dlnm_validation",
                         "validation",
                     ),
@@ -1074,12 +1122,16 @@ def _hhws_explanation() -> ui.Tag:
             class_="analysis-copy",
         ),
         ui.tags.ul(
-            ui.tags.li("Sensibilidade = TP / (TP + FN): capacidade de detectar eventos."),
-            ui.tags.li("Especificidade = TN / (TN + FP): capacidade de evitar falsos alarmes."),
-            ui.tags.li("PPV = TP / (TP + FP): chance de um alerta emitido corresponder a evento observado."),
+            ui.tags.li("Sensibilidade = TP / (TP + FN): proporção de eventos de calor que o sistema detectou corretamente. Alta sensibilidade significa que o sistema perde poucos eventos reais."),
+            ui.tags.li("Especificidade = TN / (TN + FP): proporção de dias sem evento em que o sistema não emitiu alerta falso. Alta especificidade reduz os alarmes desnecessários."),
             ui.tags.li(
-                "PSS = Sensibilidade + Especificidade - 1: habilidade geral do classificador; "
-                "1 é perfeito, 0 não melhora uma decisão sem habilidade e valores negativos indicam desempenho ruim."
+                "PPV (Valor Preditivo Positivo) = TP / (TP + FP): de cada 100 alertas emitidos, quantos "
+                "corresponderam a um evento real. PPV = 0,65 significa que 65% dos alertas foram confirmados."
+            ),
+            ui.tags.li(
+                "PSS (Peirce Skill Score) = Sensibilidade − (1 − Especificidade): mede a habilidade geral "
+                "do classificador descontando o acerto por acaso. PSS = 1 é classificação perfeita; "
+                "PSS = 0 equivale a não ter habilidade (aleatório); valores negativos indicam pior desempenho que aleatório."
             ),
             class_="hhws-explanation-list",
         ),
@@ -1146,18 +1198,81 @@ def _footer() -> ui.Tag:
         *[_logo_item(name, filename) for name, filename in SUPPORTER_LOGOS],
         class_="footer-logos",
     )
-    copy = ui.tags.p(
-        "Este painel é parte do projeto ",
-        ui.tags.a(
-            "ClimaSUS",
-            href="https://climasus.github.io/",
-            target="_blank",
-            rel="noopener",
-            class_="footer-link",
+    copy = ui.tags.div(
+        ui.tags.p(
+            "Este painel é parte do projeto ",
+            ui.tags.a(
+                "ClimaSUS",
+                href="https://climasus.github.io/",
+                target="_blank",
+                rel="noopener",
+                class_="footer-link",
+            ),
+            class_="footer-copy",
         ),
-        class_="footer-copy",
+        ui.tags.p(
+            "Contato, reportar bugs ou sugestões: ",
+            ui.tags.a(
+                "clique aqui",
+                href="https://forms.gle/2rhXA1hJRoRmHLfr9",
+                target="_blank",
+                rel="noopener",
+                class_="footer-link",
+            ),
+            class_="footer-copy footer-contact",
+        ),
+        class_="footer-text",
     )
     return ui.tags.div(copy, logos, class_="app-footer")
+
+
+def _melhorias_page() -> ui.Tag:
+    items = [
+        "Revisão textual e padronização linguística",
+        "Revisão técnica",
+        "Otimizações de desempenho",
+        "Melhorias na identidade visual",
+        "Aplicação de dados reais",
+        "Aprimorar a didática nas seções 'Como interpretar' dos gráficos",
+        "Novas páginas de exploração e análise dos dados",
+        "Demais sugestões dos usuários",
+    ]
+    return ui.tags.div(
+        ui.tags.section(
+            ui.tags.div(
+                ui.tags.span("Desenvolvimento", class_="section-label"),
+                ui.tags.h2("Futuras Melhorias", class_="about-title"),
+                ui.tags.p(
+                    "O SACS-Amazônia está em desenvolvimento ativo. "
+                    "As funcionalidades listadas abaixo estão planejadas para as próximas versões.",
+                    class_="about-placeholder",
+                ),
+                class_="about-intro",
+            ),
+            ui.tags.div(
+                ui.tags.h3("Implementações previstas"),
+                ui.tags.ul(*[ui.tags.li(item) for item in items], class_="melhorias-list"),
+                class_="melhorias-block",
+            ),
+            ui.tags.div(
+                ui.tags.h3("Contribua"),
+                ui.tags.p(
+                    "Encontrou um bug? Tem uma sugestão de melhoria? "
+                    "Sua opinião é fundamental para o desenvolvimento do sistema.",
+                    class_="about-placeholder",
+                ),
+                ui.tags.a(
+                    "Reportar bug ou enviar sugestão",
+                    href="https://forms.gle/2rhXA1hJRoRmHLfr9",
+                    target="_blank",
+                    rel="noopener",
+                    class_="btn-feedback",
+                ),
+                class_="melhorias-block",
+            ),
+            class_="about-page",
+        )
+    )
 
 
 def _about_page() -> ui.Tag:
@@ -1171,7 +1286,7 @@ def _about_page() -> ui.Tag:
                     class_="about-placeholder",
                 ),
                 ui.tags.a(
-                    "Ver pagina do projeto ClimaSUS",
+                    "Ver página do projeto ClimaSUS",
                     href="https://climasus.github.io/",
                     target="_blank",
                     rel="noopener",
@@ -1204,6 +1319,155 @@ def _about_page() -> ui.Tag:
     )
 
 
+# MVP / synthetic-data notice shown once per browser session (gated by sessionStorage).
+# Pure client-side: a Bootstrap 5 modal (bundled by Shiny) + a small script. No server
+# logic, so it never touches the websocket and survives page reloads within a session.
+_MVP_NOTICE_MODAL = ui.HTML(
+    """
+<div class="modal fade" id="sacsMvpNotice" tabindex="-1" aria-labelledby="sacsMvpNoticeTitle"
+     aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="sacsMvpNoticeTitle">Aviso de Versão MVP e Dados Sintéticos</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p>Bem-vindo à versão inicial desta plataforma. Este site é um Produto Mínimo Viável (MVP).</p>
+        <p>Para fins de validação e testes, informamos que todos os dados aqui presentes são
+        <strong>sintéticos</strong>. Eles foram gerados artificialmente e não correspondem a
+        métricas, informações espaciais ou eventos reais. Nenhuma análise ou decisão deve ser
+        fundamentada nas informações exibidas nesta versão.</p>
+        <p>Consulte a página <strong>Futuras Melhorias</strong> no menu para acompanhar o que está
+        sendo desenvolvido. Para reportar bugs ou enviar sugestões, utilize o
+        <a href="https://forms.gle/2rhXA1hJRoRmHLfr9" target="_blank" rel="noopener">formulário de feedback</a>.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendi</button>
+      </div>
+    </div>
+  </div>
+</div>
+"""
+)
+
+# Show the modal once per session. Retries briefly until Bootstrap's JS is loaded.
+_MVP_NOTICE_SCRIPT = ui.tags.script(
+    """
+(function () {
+  var KEY = 'sacs_mvp_notice_seen';
+  function seen() { try { return sessionStorage.getItem(KEY); } catch (e) { return false; } }
+  function mark() { try { sessionStorage.setItem(KEY, '1'); } catch (e) {} }
+  function tryShow(n) {
+    if (seen()) return;
+    var el = document.getElementById('sacsMvpNotice');
+    if (el && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      bootstrap.Modal.getOrCreateInstance(el).show();
+      mark();
+      return;
+    }
+    if (n > 0) { setTimeout(function () { tryShow(n - 1); }, 200); }
+  }
+  window.addEventListener('load', function () { tryShow(15); });
+})();
+"""
+)
+
+
+# Non-blocking informational panel shown once per session (bottom-right corner).
+# Delayed 2 s so it appears after the MVP modal without competing for attention.
+_INFO_PANEL_HTML = ui.HTML(
+    """
+<div id="sacsInfoPanel" class="sacs-info-panel" style="display:none" aria-label="Sobre o sistema">
+  <div class="sacs-info-panel-header">
+    <span class="sacs-info-panel-title">Sobre o sistema</span>
+    <button class="sacs-info-panel-close" id="sacsInfoPanelClose" aria-label="Fechar">&#x2715;</button>
+  </div>
+  <div class="sacs-info-panel-body">
+    <p>O <strong>SACS</strong> (Sistema de Monitoramento e Alerta de Ondas de Calor) monitora
+    condições climáticas extremas em todo o Brasil, com atenção especial à Amazônia Legal.</p>
+    <p>Integrando dados de temperatura, Índice de Calor (HI) e risco de mortalidade, o sistema
+    gera alertas por município com horizonte de previsão de até 7 dias, estimando as consequências
+    na saúde da população brasileira.</p>
+    <p>Desenvolvido pela <strong>Fiocruz Rondônia</strong> e pelo <strong>INCT Conexão</strong>,
+    é parte do projeto ClimaSUS.</p>
+  </div>
+</div>
+"""
+)
+
+_INFO_PANEL_SCRIPT = ui.tags.script(
+    ui.HTML(
+        """
+(function () {
+  var KEY = 'sacs_info_panel_seen';
+  function seen() { try { return sessionStorage.getItem(KEY); } catch (e) { return false; } }
+  function mark() { try { sessionStorage.setItem(KEY, '1'); } catch (e) {} }
+  function tryShow(n) {
+    if (seen()) return;
+    var panel = document.getElementById('sacsInfoPanel');
+    var btn = document.getElementById('sacsInfoPanelClose');
+    if (panel && btn) {
+      panel.style.display = 'block';
+      mark();
+      btn.addEventListener('click', function () { panel.style.display = 'none'; });
+      return;
+    }
+    if (n > 0) { setTimeout(function () { tryShow(n - 1); }, 200); }
+  }
+  window.addEventListener('load', function () { setTimeout(function () { tryShow(15); }, 2000); });
+})();
+"""
+    )
+)
+
+
+# Plotly charts as static HTML instead of ipywidgets widgets: drops the per-chart widget
+# runtime so the análise/explorar charts load faster. plotly.js loads once via Shiny's
+# bundled requirejs (define.amd is falsy here, so plotly attaches to window.Plotly); each
+# chart polls for that global and draws with Plotly.newPlot. The HOME map keeps a
+# FigureWidget (it mutates z-values live), so render_widget/output_widget stay imported.
+_PLOTLY_CDN_NOEXT = "https://cdn.plot.ly/plotly-3.1.0.min"  # requirejs appends .js
+_PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
+
+_PLOTLY_REQUIRE_SCRIPT = ui.tags.script(
+    ui.HTML(
+        "if(window.requirejs){requirejs.config({paths:{plotly:'" + _PLOTLY_CDN_NOEXT + "'}});}"
+    )
+)
+
+
+def _plotly_ui(fig: go.Figure) -> ui.Tag:
+    height = int(getattr(fig.layout, "height", None) or 420)
+    div_id = "plt-" + uuid.uuid4().hex
+    spec = fig.to_json()
+    script = (
+        "(function(){var s=" + spec + ";var c=" + json.dumps(_PLOTLY_CONFIG) + ";"
+        "function draw(n){var e=document.getElementById('" + div_id + "');if(!e)return;"
+        "if(window.Plotly&&window.Plotly.newPlot){window.Plotly.newPlot(e,s.data,s.layout,c);return;}"
+        "if(typeof require==='function'){try{require(['plotly'],function(){},function(){});}catch(_){}}"
+        "if(n>0){setTimeout(function(){draw(n-1);},150);}}"
+        "draw(40);})();"
+    )
+    return ui.div(
+        ui.HTML('<div id="' + div_id + '" style="min-height:' + str(height) + 'px"></div>'),
+        ui.tags.script(ui.HTML(script)),
+        class_="plotly-static",
+    )
+
+
+def _render_plotly(fn):
+    """Wrap a figure-returning function into a render.ui that emits static Plotly HTML."""
+
+    @render.ui
+    @functools.wraps(fn)
+    def _wrapped():
+        fig = fn()
+        return _plotly_ui(fig) if fig is not None else None
+
+    return _wrapped
+
+
 def _app_header() -> ui.TagList:
     """Page head assets. The maplibre engine also loads the vendored map libs + init JS."""
     items: list[Any] = [
@@ -1232,6 +1496,7 @@ def _app_header() -> ui.TagList:
             ui.include_js(vendor / "pmtiles.js"),
             ui.include_js(PANEL_DIR / "www" / "sacs_map.js"),
         ]
+    items += [_PLOTLY_REQUIRE_SCRIPT, _MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT, _INFO_PANEL_HTML, _INFO_PANEL_SCRIPT]
     return ui.TagList(*items)
 
 
@@ -1253,18 +1518,28 @@ def _home_map_page() -> ui.Tag:
             ),
             ui.div(
                 ui.input_select(
-                    "forecast_horizon", "Previsão (1-7 dias)", FORECAST_CHOICES, selected="1"
+                    "forecast_horizon",
+                    ui.tags.span(
+                        "Previsão (1–7 dias) ",
+                        _help_icon(
+                            "D+1 = amanhã, D+2 = daqui a dois dias, e assim por diante. "
+                            "O mapa exibe os alertas previstos para o dia selecionado, "
+                            "com base nos modelos de previsão climática."
+                        ),
+                    ),
+                    FORECAST_CHOICES,
+                    selected="1",
                 ),
                 ui.tags.div(
+                    ui.tags.div(
+                        ui.h3("Legenda"),
+                        _severity_legend(),
+                        class_="home-side-card",
+                    ),
                     ui.tags.div(
                         ui.h3("Resumo"),
                         ui.output_ui("snapshot_note"),
                         ui.output_ui("summary_kpis"),
-                        class_="home-side-card",
-                    ),
-                    ui.tags.div(
-                        ui.h3("Legenda"),
-                        _severity_legend(),
                         class_="home-side-card",
                     ),
                     class_="home-side-grid",
@@ -1333,6 +1608,11 @@ app_ui = ui.page_navbar(
         "Análise",
         _analysis_page(),
         value="analise",
+    ),
+    ui.nav_panel(
+        "Futuras Melhorias",
+        _melhorias_page(),
+        value="melhorias",
     ),
     ui.nav_panel(
         "Sobre",
@@ -1469,11 +1749,13 @@ def server(input, output, session):
 
     def _store_muni_choices(uf: str | None, include_all: bool = True) -> dict[str, str]:
         if data_mode() == "v2":
-            summary = analysis_store.municipalities_for_uf(uf)
-        else:
-            summary = municipality_summary_all()
-            if uf not in (None, "Todas") and not summary.empty:
-                summary = summary[summary["UF"] == uf]
+            base = _get_muni_choices_v2(uf)
+            choices = {"Todos": "Todos"} if include_all else {}
+            choices.update(base)
+            return choices
+        summary = municipality_summary_all()
+        if uf not in (None, "Todas") and not summary.empty:
+            summary = summary[summary["UF"] == uf]
         choices = {"Todos": "Todos"} if include_all else {}
         if summary.empty:
             return choices or {"Todos": "Todos"}
@@ -1574,8 +1856,8 @@ def server(input, output, session):
             return ui.tags.p(f"Horizonte D+{int(input.forecast_horizon())}", class_="snapshot-note")
         snap = snapshot_date()
         if snap is None:
-            return ui.tags.p("Nenhum alerta disponivel.", class_="empty-state")
-        return ui.tags.p(f"Previsao para {snap.strftime('%d/%m/%Y')}", class_="snapshot-note")
+            return ui.tags.p("Nenhum alerta disponível.", class_="empty-state")
+        return ui.tags.p(f"Previsão para {snap.strftime('%d/%m/%Y')}", class_="snapshot-note")
 
     @output
     @render.ui
@@ -1585,11 +1867,6 @@ def server(input, output, session):
             return ui.tags.div(
                 _kpi_card("Municípios", _format_number(summary.get("municipalities")), "#00CC6A"),
                 _kpi_card("Alertas", _format_number(summary.get("alerts")), "#F97316"),
-                _kpi_card(
-                    "Maior nível",
-                    str(summary.get("severity_label") or "-"),
-                    str(summary.get("severity_hex") or "#00CC6A"),
-                ),
                 class_="home-summary-grid",
             )
         records = snapshot_records()
@@ -1597,20 +1874,12 @@ def server(input, output, session):
             return ui.tags.div(
                 _kpi_card("Alertas", "0", geo.SEVERITY_HEX["green"]),
                 _kpi_card("Municípios", "0", geo.SEVERITY_HEX["green"]),
-                _kpi_card("Maior nivel", "-", geo.SEVERITY_HEX["green"]),
                 class_="home-summary-grid",
             )
-        severities = pd.Series([r.severity.value for r in records])
-        highest = _highest_severity(severities)
         municipalities = len({r.municipality_code for r in records})
         return ui.tags.div(
             _kpi_card("Alertas", str(len(records)), geo.SEVERITY_HEX["green"]),
             _kpi_card("Municípios", str(municipalities), geo.SEVERITY_HEX["yellow"]),
-            _kpi_card(
-                "Maior nivel",
-                SEVERITY_LABELS.get(highest, highest),
-                geo.SEVERITY_HEX.get(highest, geo.SEVERITY_HEX["green"]),
-            ),
             class_="home-summary-grid",
         )
 
@@ -1799,15 +2068,15 @@ def server(input, output, session):
     def explore_climate_table():
         return _explore_climate_table_view(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_seasonality():
         return analysis_charts.fig_seasonality(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_forecast_temperature():
         return analysis_charts.fig_forecast_temperature(explore_summary())
 
-    @render_widget
+    @_render_plotly
     def explore_forecast_heat_excess():
         return analysis_charts.fig_forecast_heat_excess(explore_summary())
 
@@ -1827,42 +2096,42 @@ def server(input, output, session):
     def attributable_cards():
         return _attributable_cards_view(analysis_meta())
 
-    @render_widget
+    @_render_plotly
     def dlnm_raw_bins():
         return analysis_charts.fig_raw_bins(
             analysis_store.dlnm_raw_bins(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_surface():
         return analysis_charts.fig_rr_surface(
             analysis_store.dlnm_rr_surface(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_lag0():
         return analysis_charts.fig_lag0(
             analysis_store.dlnm_rr_surface(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_cumulative():
         return analysis_charts.fig_cumulative(
             analysis_store.dlnm_rr_cumulative(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_lag_extreme():
         return analysis_charts.fig_lag_at_extreme(
             analysis_store.dlnm_lag_at_extreme(analysis_municipality_code()),
             analysis_meta(),
         )
 
-    @render_widget
+    @_render_plotly
     def dlnm_validation():
         return analysis_charts.fig_validation(
             analysis_store.dlnm_validation(analysis_municipality_code()),
@@ -1875,7 +2144,7 @@ def server(input, output, session):
     def evaluation_metrics():
         metrics = hhws_metrics()
         if metrics is None:
-            return ui.tags.p("Nenhum registro disponivel.", class_="empty-state")
+            return ui.tags.p("Nenhum registro disponível.", class_="empty-state")
         return ui.layout_columns(
             _metric_card("Sensibilidade", metrics["sensitivity"], TARGETS["sensibilidade"]),
             _metric_card("Especificidade", metrics["specificity"], TARGETS["especificidade"]),
@@ -1889,7 +2158,7 @@ def server(input, output, session):
     def confusion_matrix():
         metrics = hhws_metrics()
         if metrics is None:
-            return ui.tags.p("Nenhum registro disponivel.", class_="empty-state")
+            return ui.tags.p("Nenhum registro disponível.", class_="empty-state")
         return ui.tags.table(
             ui.tags.thead(
                 ui.tags.tr(
@@ -1905,7 +2174,7 @@ def server(input, output, session):
                     ui.tags.td(str(metrics["fp"])),
                 ),
                 ui.tags.tr(
-                    ui.tags.th("Alerta nao"),
+                    ui.tags.th("Alerta não"),
                     ui.tags.td(str(metrics["fn"])),
                     ui.tags.td(str(metrics["tn"])),
                 ),
