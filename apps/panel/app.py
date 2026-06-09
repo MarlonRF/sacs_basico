@@ -166,7 +166,7 @@ def _municipality_summary(df: pd.DataFrame) -> pd.DataFrame:
             "Municipio": latest["municipality_name"].to_numpy(),
             "UF": latest["uf"].to_numpy(),
             "Severidade": latest["severity"].map(lambda s: SEVERITY_LABELS.get(s, s)).to_numpy(),
-            "HI (C)": latest["heat_index_c"].round(1).to_numpy(),
+            "HI (°C)": latest["heat_index_c"].round(1).to_numpy(),
             "Excesso (%)": latest["excess_mort_pct"].round(1).to_numpy(),
         }
     )
@@ -310,13 +310,13 @@ def _build_map(alerts: list[AlertRecord], features: dict[str, Any]) -> go.Figure
 
 def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | None) -> go.Figure:
     if not code:
-        return _empty_figure("Selecione um municipio na tabela")
+        return _empty_figure("Selecione um município na tabela")
     df = records if isinstance(records, pd.DataFrame) else _alerts_frame(records)
     if df.empty:
-        return _empty_figure("Sem dados para o municipio")
+        return _empty_figure("Sem dados para o município")
     sub = df[df["municipality_code"] == code].sort_values("valid_from")
     if sub.empty:
-        return _empty_figure("Sem dados para o municipio")
+        return _empty_figure("Sem dados para o município")
     name = f"{sub['municipality_name'].iloc[0]}/{sub['uf'].iloc[0]}"
     fig = go.Figure()
     fig.add_trace(
@@ -324,7 +324,7 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
             x=sub["date"],
             y=sub["heat_index_c"],
             mode="lines+markers",
-            name="Indice de calor",
+            name="Índice de calor",
             line={"color": geo.SEVERITY_HEX["orange"]},
             marker={"size": 6},
         )
@@ -340,7 +340,7 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
         )
     )
     fig.update_layout(
-        title=f"Serie temporal — {name}",
+        title=f"Série temporal — {name}",
         template="plotly_white",
         height=520,
         margin={"r": 20, "t": 56, "l": 20, "b": 60},
@@ -354,19 +354,19 @@ def _municipality_series(records: pd.DataFrame | list[AlertRecord], code: str | 
 def _municipality_series_view(records: list[AlertRecord], code: str | None) -> ui.Tag:
     if not code:
         return ui.tags.div(
-            ui.tags.p("Selecione um municipio na tabela.", class_="empty-state"),
+            ui.tags.p("Selecione um município na tabela.", class_="empty-state"),
             class_="series-placeholder",
         )
     df = _alerts_frame(records)
     if df.empty:
         return ui.tags.div(
-            ui.tags.p("Sem dados para o municipio.", class_="empty-state"),
+            ui.tags.p("Sem dados para o município.", class_="empty-state"),
             class_="series-placeholder",
         )
     sub = df[df["municipality_code"] == code].sort_values("valid_from")
     if sub.empty:
         return ui.tags.div(
-            ui.tags.p("Sem dados para o municipio.", class_="empty-state"),
+            ui.tags.p("Sem dados para o município.", class_="empty-state"),
             class_="series-placeholder",
         )
 
@@ -436,7 +436,7 @@ def _municipality_series_view(records: list[AlertRecord], code: str | None) -> u
         ui.tags.div(
             ui.tags.span(
                 ui.tags.span(class_="legend-swatch", style=f"background:{geo.SEVERITY_HEX['orange']};"),
-                "Indice de calor",
+                "Índice de calor",
                 class_="series-legend-item",
             ),
             ui.tags.span(
@@ -675,8 +675,8 @@ def _home_top_table_view(df: pd.DataFrame) -> ui.Tag:
                 ui.tags.th("#"),
                 ui.tags.th("Município"),
                 ui.tags.th("Severidade"),
-                ui.tags.th("HI"),
-                ui.tags.th("Excesso"),
+                ui.tags.th("HI (°C)"),
+                ui.tags.th("Excesso (%)"),
             )
         ),
         ui.tags.tbody(*rows),
@@ -729,8 +729,12 @@ def _explore_context_view(
     muni = (meta or {}).get("analysis_municipio") or {}
     sources = (explore or {}).get("sources_label")
     if not sources:
-        source_values = (meta or {}).get("sources") or ["IBGE", "DataSUS"]
-        sources = ", ".join(str(item) for item in source_values)
+        source_values = (meta or {}).get("sources") or []
+        sources = (
+            ", ".join(str(item) for item in source_values)
+            if source_values
+            else "IBGE; Simulados a partir de dados reais do INMET e DATAUSP"
+        )
     return ui.tags.div(
         ui.tags.div(
             ui.tags.span("Município de análise", class_="section-label"),
@@ -786,20 +790,20 @@ def _explore_kpis_view(explore: dict[str, Any] | None) -> ui.Tag:
 
 def _climate_var_label(name: str) -> str:
     labels = {
-        "temperatura_media": "Temperatura média",
-        "temperature_mean": "Temperatura média",
-        "temperatura_min": "Temperatura mínima",
-        "temperature_min": "Temperatura mínima",
-        "temperatura_max": "Temperatura máxima",
-        "temperature_max": "Temperatura máxima",
-        "umidade_media": "Umidade média",
-        "humidity_mean": "Umidade média",
-        "precipitacao_mm": "Precipitação",
-        "precipitation_mm": "Precipitação",
-        "radiacao_kj_m2": "Radiação",
-        "radiation_kj_m2": "Radiação",
-        "heat_index": "Índice de calor",
-        "excess_mort_pct": "Excesso de óbitos",
+        "temperatura_media": "Temperatura média (°C)",
+        "temperature_mean": "Temperatura média (°C)",
+        "temperatura_min": "Temperatura mínima (°C)",
+        "temperature_min": "Temperatura mínima (°C)",
+        "temperatura_max": "Temperatura máxima (°C)",
+        "temperature_max": "Temperatura máxima (°C)",
+        "umidade_media": "Umidade relativa (%)",
+        "humidity_mean": "Umidade relativa (%)",
+        "precipitacao_mm": "Precipitação (mm)",
+        "precipitation_mm": "Precipitação (mm)",
+        "radiacao_kj_m2": "Radiação solar (kJ/m²)",
+        "radiation_kj_m2": "Radiação solar (kJ/m²)",
+        "heat_index": "Índice de calor — HI (°C)",
+        "excess_mort_pct": "Excesso de óbitos (%)",
     }
     return labels.get(name, name.replace("_", " ").capitalize())
 
@@ -881,8 +885,10 @@ def _attributable_cards_view(meta: dict[str, Any] | None) -> ui.Tag:
 
 HOW_TO = {
     "explore_climate": [
-        "A tabela resume a distribuição das variáveis climáticas usadas na análise. Leia a mediana como o valor típico e compare p25/p75 para entender a variação usual; mínimos e máximos indicam eventos menos frequentes.",
-        "A temperatura média diária é a principal exposição dos modelos de clima e saúde. Um município com maior amplitude térmica ou extremos mais altos tende a exigir atenção especial na interpretação dos riscos.",
+        "A tabela resume a distribuição das variáveis climáticas usadas na análise. Leia a mediana como o valor típico; mínimos e máximos indicam eventos menos frequentes.",
+        "Temperatura média diária (°C): principal exposição dos modelos de clima e saúde. Um município com maior amplitude térmica ou extremos mais altos tende a exigir atenção especial.",
+        "HI (Índice de Calor, °C): combina temperatura do ar e umidade relativa para estimar como o organismo humano percebe o calor. Valores acima de 40 °C indicam risco elevado à saúde, independentemente da temperatura seca.",
+        "Excesso de óbitos (%): estimativa do aumento percentual na mortalidade associado à exposição térmica em relação à mortalidade esperada em condições de temperatura moderada.",
     ],
     "explore_forecast": [
         "O gráfico mostra como a incerteza da previsão muda conforme o horizonte aumenta. Em geral, previsões para os próximos dias são mais estáveis que previsões mais distantes.",
@@ -1076,12 +1082,16 @@ def _hhws_explanation() -> ui.Tag:
             class_="analysis-copy",
         ),
         ui.tags.ul(
-            ui.tags.li("Sensibilidade = TP / (TP + FN): capacidade de detectar eventos."),
-            ui.tags.li("Especificidade = TN / (TN + FP): capacidade de evitar falsos alarmes."),
-            ui.tags.li("PPV = TP / (TP + FP): chance de um alerta emitido corresponder a evento observado."),
+            ui.tags.li("Sensibilidade = TP / (TP + FN): proporção de eventos de calor que o sistema detectou corretamente. Alta sensibilidade significa que o sistema perde poucos eventos reais."),
+            ui.tags.li("Especificidade = TN / (TN + FP): proporção de dias sem evento em que o sistema não emitiu alerta falso. Alta especificidade reduz os alarmes desnecessários."),
             ui.tags.li(
-                "PSS = Sensibilidade + Especificidade - 1: habilidade geral do classificador; "
-                "1 é perfeito, 0 não melhora uma decisão sem habilidade e valores negativos indicam desempenho ruim."
+                "PPV (Valor Preditivo Positivo) = TP / (TP + FP): de cada 100 alertas emitidos, quantos "
+                "corresponderam a um evento real. PPV = 0,65 significa que 65% dos alertas foram confirmados."
+            ),
+            ui.tags.li(
+                "PSS (Peirce Skill Score) = Sensibilidade − (1 − Especificidade): mede a habilidade geral "
+                "do classificador descontando o acerto por acaso. PSS = 1 é classificação perfeita; "
+                "PSS = 0 equivale a não ter habilidade (aleatório); valores negativos indicam pior desempenho que aleatório."
             ),
             class_="hhws-explanation-list",
         ),
@@ -1148,18 +1158,81 @@ def _footer() -> ui.Tag:
         *[_logo_item(name, filename) for name, filename in SUPPORTER_LOGOS],
         class_="footer-logos",
     )
-    copy = ui.tags.p(
-        "Este painel é parte do projeto ",
-        ui.tags.a(
-            "ClimaSUS",
-            href="https://climasus.github.io/",
-            target="_blank",
-            rel="noopener",
-            class_="footer-link",
+    copy = ui.tags.div(
+        ui.tags.p(
+            "Este painel é parte do projeto ",
+            ui.tags.a(
+                "ClimaSUS",
+                href="https://climasus.github.io/",
+                target="_blank",
+                rel="noopener",
+                class_="footer-link",
+            ),
+            class_="footer-copy",
         ),
-        class_="footer-copy",
+        ui.tags.p(
+            "Contato, reportar bugs ou sugestões: ",
+            ui.tags.a(
+                "clique aqui",
+                href="https://forms.gle/2rhXA1hJRoRmHLfr9",
+                target="_blank",
+                rel="noopener",
+                class_="footer-link",
+            ),
+            class_="footer-copy footer-contact",
+        ),
+        class_="footer-text",
     )
     return ui.tags.div(copy, logos, class_="app-footer")
+
+
+def _melhorias_page() -> ui.Tag:
+    items = [
+        "Revisão textual e padronização linguística",
+        "Revisão técnica",
+        "Otimizações de desempenho",
+        "Melhorias na identidade visual",
+        "Aplicação de dados reais",
+        "Aprimorar a didática nas seções 'Como interpretar' dos gráficos",
+        "Novas páginas de exploração e análise dos dados",
+        "Demais sugestões dos usuários",
+    ]
+    return ui.tags.div(
+        ui.tags.section(
+            ui.tags.div(
+                ui.tags.span("Desenvolvimento", class_="section-label"),
+                ui.tags.h2("Futuras Melhorias", class_="about-title"),
+                ui.tags.p(
+                    "O SACS-Amazônia está em desenvolvimento ativo. "
+                    "As funcionalidades listadas abaixo estão planejadas para as próximas versões.",
+                    class_="about-placeholder",
+                ),
+                class_="about-intro",
+            ),
+            ui.tags.div(
+                ui.tags.h3("Implementações previstas"),
+                ui.tags.ul(*[ui.tags.li(item) for item in items], class_="melhorias-list"),
+                class_="melhorias-block",
+            ),
+            ui.tags.div(
+                ui.tags.h3("Contribua"),
+                ui.tags.p(
+                    "Encontrou um bug? Tem uma sugestão de melhoria? "
+                    "Sua opinião é fundamental para o desenvolvimento do sistema.",
+                    class_="about-placeholder",
+                ),
+                ui.tags.a(
+                    "Reportar bug ou enviar sugestão",
+                    href="https://forms.gle/2rhXA1hJRoRmHLfr9",
+                    target="_blank",
+                    rel="noopener",
+                    class_="btn-feedback",
+                ),
+                class_="melhorias-block",
+            ),
+            class_="about-page",
+        )
+    )
 
 
 def _about_page() -> ui.Tag:
@@ -1173,7 +1246,7 @@ def _about_page() -> ui.Tag:
                     class_="about-placeholder",
                 ),
                 ui.tags.a(
-                    "Ver pagina do projeto ClimaSUS",
+                    "Ver página do projeto ClimaSUS",
                     href="https://climasus.github.io/",
                     target="_blank",
                     rel="noopener",
@@ -1225,6 +1298,9 @@ _MVP_NOTICE_MODAL = ui.HTML(
         <strong>sintéticos</strong>. Eles foram gerados artificialmente e não correspondem a
         métricas, informações espaciais ou eventos reais. Nenhuma análise ou decisão deve ser
         fundamentada nas informações exibidas nesta versão.</p>
+        <p>Consulte a página <strong>Futuras Melhorias</strong> no menu para acompanhar o que está
+        sendo desenvolvido. Para reportar bugs ou enviar sugestões, utilize o
+        <a href="https://forms.gle/2rhXA1hJRoRmHLfr9" target="_blank" rel="noopener">formulário de feedback</a>.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendi</button>
@@ -1255,6 +1331,54 @@ _MVP_NOTICE_SCRIPT = ui.tags.script(
   window.addEventListener('load', function () { tryShow(15); });
 })();
 """
+)
+
+
+# Non-blocking informational panel shown once per session (bottom-right corner).
+# Delayed 2 s so it appears after the MVP modal without competing for attention.
+_INFO_PANEL_HTML = ui.HTML(
+    """
+<div id="sacsInfoPanel" class="sacs-info-panel" style="display:none" aria-label="Sobre o sistema">
+  <div class="sacs-info-panel-header">
+    <span class="sacs-info-panel-title">Sobre o sistema</span>
+    <button class="sacs-info-panel-close" id="sacsInfoPanelClose" aria-label="Fechar">&#x2715;</button>
+  </div>
+  <div class="sacs-info-panel-body">
+    <p>O <strong>SACS</strong> (Sistema de Monitoramento e Alerta de Ondas de Calor) monitora
+    condições climáticas extremas em todo o Brasil, com atenção especial à Amazônia Legal.</p>
+    <p>Integrando dados de temperatura, Índice de Calor (HI) e risco de mortalidade, o sistema
+    gera alertas por município com horizonte de previsão de até 7 dias, estimando as consequências
+    na saúde da população brasileira.</p>
+    <p>Desenvolvido pela <strong>Fiocruz Rondônia</strong> e pelo <strong>INCT Conexão</strong>,
+    é parte do projeto ClimaSUS.</p>
+  </div>
+</div>
+"""
+)
+
+_INFO_PANEL_SCRIPT = ui.tags.script(
+    ui.HTML(
+        """
+(function () {
+  var KEY = 'sacs_info_panel_seen';
+  function seen() { try { return sessionStorage.getItem(KEY); } catch (e) { return false; } }
+  function mark() { try { sessionStorage.setItem(KEY, '1'); } catch (e) {} }
+  function tryShow(n) {
+    if (seen()) return;
+    var panel = document.getElementById('sacsInfoPanel');
+    var btn = document.getElementById('sacsInfoPanelClose');
+    if (panel && btn) {
+      panel.style.display = 'block';
+      mark();
+      btn.addEventListener('click', function () { panel.style.display = 'none'; });
+      return;
+    }
+    if (n > 0) { setTimeout(function () { tryShow(n - 1); }, 200); }
+  }
+  window.addEventListener('load', function () { setTimeout(function () { tryShow(15); }, 2000); });
+})();
+"""
+    )
 )
 
 
@@ -1332,7 +1456,7 @@ def _app_header() -> ui.TagList:
             ui.include_js(vendor / "pmtiles.js"),
             ui.include_js(PANEL_DIR / "www" / "sacs_map.js"),
         ]
-    items += [_PLOTLY_REQUIRE_SCRIPT, _MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT]
+    items += [_PLOTLY_REQUIRE_SCRIPT, _MVP_NOTICE_MODAL, _MVP_NOTICE_SCRIPT, _INFO_PANEL_HTML, _INFO_PANEL_SCRIPT]
     return ui.TagList(*items)
 
 
@@ -1434,6 +1558,11 @@ app_ui = ui.page_navbar(
         "Análise",
         _analysis_page(),
         value="analise",
+    ),
+    ui.nav_panel(
+        "Futuras Melhorias",
+        _melhorias_page(),
+        value="melhorias",
     ),
     ui.nav_panel(
         "Sobre",
@@ -1675,8 +1804,8 @@ def server(input, output, session):
             return ui.tags.p(f"Horizonte D+{int(input.forecast_horizon())}", class_="snapshot-note")
         snap = snapshot_date()
         if snap is None:
-            return ui.tags.p("Nenhum alerta disponivel.", class_="empty-state")
-        return ui.tags.p(f"Previsao para {snap.strftime('%d/%m/%Y')}", class_="snapshot-note")
+            return ui.tags.p("Nenhum alerta disponível.", class_="empty-state")
+        return ui.tags.p(f"Previsão para {snap.strftime('%d/%m/%Y')}", class_="snapshot-note")
 
     @output
     @render.ui
@@ -1963,7 +2092,7 @@ def server(input, output, session):
     def evaluation_metrics():
         metrics = hhws_metrics()
         if metrics is None:
-            return ui.tags.p("Nenhum registro disponivel.", class_="empty-state")
+            return ui.tags.p("Nenhum registro disponível.", class_="empty-state")
         return ui.layout_columns(
             _metric_card("Sensibilidade", metrics["sensitivity"], TARGETS["sensibilidade"]),
             _metric_card("Especificidade", metrics["specificity"], TARGETS["especificidade"]),
@@ -1977,7 +2106,7 @@ def server(input, output, session):
     def confusion_matrix():
         metrics = hhws_metrics()
         if metrics is None:
-            return ui.tags.p("Nenhum registro disponivel.", class_="empty-state")
+            return ui.tags.p("Nenhum registro disponível.", class_="empty-state")
         return ui.tags.table(
             ui.tags.thead(
                 ui.tags.tr(
@@ -1993,7 +2122,7 @@ def server(input, output, session):
                     ui.tags.td(str(metrics["fp"])),
                 ),
                 ui.tags.tr(
-                    ui.tags.th("Alerta nao"),
+                    ui.tags.th("Alerta não"),
                     ui.tags.td(str(metrics["fn"])),
                     ui.tags.td(str(metrics["tn"])),
                 ),
