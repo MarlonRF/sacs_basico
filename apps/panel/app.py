@@ -97,6 +97,13 @@ PROJECT_DEVELOPERS = [
         "linkedin": None,
         "github": "https://github.com/thauamenezez",
     },
+    {
+        "name": "Nathalia Albuquerque",
+        "role": "Contribuidor do Projeto",
+        "institution": "INCT-CONEXÃO",
+        "linkedin": None,
+        "github": None,
+    },
 ]
 SEVERITY_KEYS = ["green", "yellow", "orange", "red", "extreme"]
 
@@ -513,13 +520,6 @@ def _severity_legend() -> ui.Tag:
         )
         for k in SEVERITY_KEYS
     ]
-    items.append(
-        ui.tags.div(
-            ui.tags.span(class_="legend-swatch", style=f"background:{geo.NO_ALERT_HEX};"),
-            ui.tags.span("Sem alerta"),
-            class_="legend-item",
-        )
-    )
     return ui.tags.div(*items, class_="severity-legend")
 
 
@@ -727,14 +727,7 @@ def _explore_context_view(
     if not explore and not meta:
         return ui.tags.p("Contexto de dados não encontrado.", class_="empty-state")
     muni = (meta or {}).get("analysis_municipio") or {}
-    sources = (explore or {}).get("sources_label")
-    if not sources:
-        source_values = (meta or {}).get("sources") or []
-        sources = (
-            ", ".join(str(item) for item in source_values)
-            if source_values
-            else "IBGE; Simulados a partir de dados reais do INMET e DATAUSP"
-        )
+    sources = "IBGE; Simulados a partir de dados reais do INMET e DATAUSP"
     return ui.tags.div(
         ui.tags.div(
             ui.tags.span("Município de análise", class_="section-label"),
@@ -958,7 +951,7 @@ def _explore_page() -> ui.Tag:
                 class_="explore-card",
             ),
             ui.card(
-                ui.card_header("Gráfico X - Ciclo sazonal"),
+                ui.card_header("Gráfico 1 - Ciclo sazonal"),
                 ui.output_ui("explore_seasonality"),
                 class_="explore-card",
             ),
@@ -966,14 +959,14 @@ def _explore_page() -> ui.Tag:
         ),
         ui.layout_columns(
             ui.card(
-                ui.card_header("Gráfico X - Previsão da temperatura para os próximos 7 dias (c/ banda de IC)"),
+                ui.card_header("Gráfico 2 - Previsão da temperatura para os próximos 7 dias (c/ banda de IC)"),
                 ui.output_ui("explore_forecast_temperature"),
                 _how_to(HOW_TO["explore_forecast"]),
                 class_="explore-card",
             ),
             ui.card(
                 ui.card_header(
-                    "Gráfico X - Previsão do Índice de calor (HI) e Excesso de óbitos (%) para os próximos 7 dias"
+                    "Gráfico 3 - Previsão do Índice de calor (HI) e Excesso de óbitos (%) para os próximos 7 dias"
                 ),
                 ui.output_ui("explore_forecast_heat_excess"),
                 _how_to(HOW_TO["explore_forecast"]),
@@ -993,32 +986,32 @@ def _analysis_page() -> ui.Tag:
                 ui.output_ui("analysis_context_dlnm"),
                 ui.tags.div(
                     _chart_card(
-                        "Gráfico 1 - Óbitos médios diários pela temperatura média",
+                        "Gráfico 4 - Óbitos médios diários pela temperatura média",
                         "dlnm_raw_bins",
                         "raw_bins",
                     ),
                     _chart_card(
-                        "Gráfico 2 - Risco relativo (RR) de acordo com o lag (dias) pela temperatura média (°C)",
+                        "Gráfico 5 - Risco relativo (RR) de acordo com o lag (dias) pela temperatura média (°C)",
                         "dlnm_surface",
                         "surface",
                     ),
                     _chart_card(
-                        "Gráfico 3 - Risco relativo (RR) imediato pela temperatura média (°C)",
+                        "Gráfico 6 - Risco relativo (RR) imediato pela temperatura média (°C)",
                         "dlnm_lag0",
                         "lag0",
                     ),
                     _chart_card(
-                        "Gráfico 4 - Risco relativo (RR) cumulativo pela temperatura média (°C) de 0 a 21 dias",
+                        "Gráfico 7 - Risco relativo (RR) cumulativo pela temperatura média (°C) de 0 a 21 dias",
                         "dlnm_cumulative",
                         "cumulative",
                     ),
                     _chart_card(
-                        "Gráfico 5 - Risco relativo (RR) ao longo dos dias no calor extremo",
+                        "Gráfico 8 - Risco relativo (RR) ao longo dos dias no calor extremo",
                         "dlnm_lag_extreme",
                         "lag_extreme",
                     ),
                     _chart_card(
-                        "Gráfico 6 - Comparação do DLNM ajustado vs curva verdadeira",
+                        "Gráfico 9 - Comparação do DLNM ajustado vs curva verdadeira",
                         "dlnm_validation",
                         "validation",
                     ),

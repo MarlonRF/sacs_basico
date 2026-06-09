@@ -770,7 +770,7 @@ body {
 
 /* Keep page content clear of the fixed footer. */
 .bslib-page-navbar > .navbar ~ * {
-  padding-bottom: 82px;
+  padding-bottom: 110px;
 }
 
 .about-page {
@@ -944,16 +944,17 @@ body {
   font-size: 0.82rem;
 }
 
-/* Non-blocking informational panel (bottom-right) */
+/* Non-blocking informational panel (centered) */
 .sacs-info-panel {
-  background: rgba(255, 255, 255, 0.97);
+  background: linear-gradient(135deg, rgba(0, 255, 136, 0.10), rgba(168, 85, 247, 0.07));
   border: 1px solid var(--forest-border);
   border-radius: 12px;
-  bottom: 86px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12), 4px 4px 0 rgba(0, 0, 0, 0.04);
-  max-width: 360px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.14), 4px 4px 0 rgba(0, 0, 0, 0.04);
+  left: 50%;
+  max-width: 480px;
   position: fixed;
-  right: 20px;
+  top: 50%;
+  transform: translate(-50%, -50%);
   width: calc(100vw - 40px);
   z-index: 1020;
 }
