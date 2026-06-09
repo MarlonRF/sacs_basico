@@ -107,6 +107,14 @@ PROJECT_DEVELOPERS = [
 ]
 SEVERITY_KEYS = ["green", "yellow", "orange", "red", "extreme"]
 
+SEVERITY_CRITERIA: dict[str, str] = {
+    "green": "Normal: Condições climáticas dentro do esperado. Sem risco adicional identificado para a população.",
+    "yellow": "Atenção: Calor moderado. Grupos vulneráveis (idosos, crianças, trabalhadores externos) devem redobrar cuidados.",
+    "orange": "Aviso: Calor elevado com potencial impacto à saúde. Recomenda-se atenção preventiva das equipes de saúde.",
+    "red": "Emergência: Calor intenso com risco alto de mortalidade. Acionar protocolos de resposta em saúde.",
+    "extreme": "Extrema: Evento de calor extremo. Mobilização máxima dos sistemas de saúde e proteção civil.",
+}
+
 
 def _bootstrap_db_once() -> None:
     """Seed the DB at process startup if empty. Idempotent."""
@@ -115,6 +123,36 @@ def _bootstrap_db_once() -> None:
 
 
 _bootstrap_db_once()
+
+
+# --------------------------------------------------------------------------- #
+# Municipality choices cache — populated at startup for instant UF switching
+# --------------------------------------------------------------------------- #
+_MUNI_CHOICES_V2: dict[str | None, dict[str, str]] = {}
+
+
+def _get_muni_choices_v2(uf: str | None) -> dict[str, str]:
+    key = uf if uf not in (None, "Todas") else None
+    if key not in _MUNI_CHOICES_V2:
+        summary = analysis_store.municipalities_for_uf(uf)
+        if not summary.empty and "municipality_code" in summary.columns:
+            _MUNI_CHOICES_V2[key] = {
+                str(row.municipality_code): f"{row.municipality_name}/{row.uf}"
+                for row in summary.itertuples()
+            }
+        else:
+            _MUNI_CHOICES_V2[key] = {}
+    return _MUNI_CHOICES_V2[key]
+
+
+def _prewarm_muni_cache() -> None:
+    if analysis_store.data_mode() != "v2":
+        return
+    for uf in analysis_store.available_ufs():
+        _get_muni_choices_v2(uf)
+
+
+_prewarm_muni_cache()
 
 
 # --------------------------------------------------------------------------- #
@@ -306,7 +344,7 @@ def _build_map(alerts: list[AlertRecord], features: dict[str, Any]) -> go.Figure
         )
     )
     fig.update_layout(
-        map_style=SETTINGS.map_style,
+        map_style="carto-positron",
         map_center=center,
         map_zoom=zoom,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},
@@ -460,6 +498,14 @@ def _municipality_series_view(records: list[AlertRecord], code: str | None) -> u
 # --------------------------------------------------------------------------- #
 # UI fragment helpers
 # --------------------------------------------------------------------------- #
+def _help_icon(tip: str) -> ui.Tag:
+    return ui.tags.span(
+        ui.tags.span("?", class_="help-icon"),
+        ui.tags.span(tip, class_="help-tooltip"),
+        class_="help-wrap",
+    )
+
+
 def _severity_badge(severity: str | None) -> ui.Tag:
     if not severity:
         return ui.tags.span("-")
@@ -516,6 +562,7 @@ def _severity_legend() -> ui.Tag:
         ui.tags.div(
             ui.tags.span(class_="legend-swatch", style=f"background:{geo.SEVERITY_HEX[k]};"),
             ui.tags.span(SEVERITY_LABELS[k]),
+            _help_icon(SEVERITY_CRITERIA[k]),
             class_="legend-item",
         )
         for k in SEVERITY_KEYS
@@ -727,7 +774,7 @@ def _explore_context_view(
     if not explore and not meta:
         return ui.tags.p("Contexto de dados não encontrado.", class_="empty-state")
     muni = (meta or {}).get("analysis_municipio") or {}
-    sources = "IBGE; Simulados a partir de dados reais do INMET e DATAUSP"
+    sources = "IBGE; Simulados a partir de dados reais do INMET e DataSUS"
     return ui.tags.div(
         ui.tags.div(
             ui.tags.span("Município de análise", class_="section-label"),
@@ -765,6 +812,7 @@ def _explore_kpis_view(explore: dict[str, Any] | None) -> ui.Tag:
     sus = explore.get("sus") or {}
     max_severity = explore.get("max_severity") or {}
     return ui.layout_columns(
+        _kpi_card("Período", _format_date_range(explore.get("date_range")), "#3B82F6"),
         _kpi_card("Total de óbitos", _format_number(sus.get("total_obitos")), "#EF4444"),
         _kpi_card(
             "Total de internações",
@@ -776,7 +824,6 @@ def _explore_kpis_view(explore: dict[str, Any] | None) -> ui.Tag:
             str(max_severity.get("severity_label") or "-"),
             str(max_severity.get("severity_hex") or "#00CC6A"),
         ),
-        _kpi_card("Período", _format_date_range(explore.get("date_range")), "#3B82F6"),
         col_widths=[3, 3, 3, 3],
     )
 
@@ -818,7 +865,7 @@ def _explore_climate_table_view(explore: dict[str, Any] | None) -> ui.Tag:
     for name, stats in clima.items():
         rows.append(
             ui.tags.tr(
-                ui.tags.th(str((stats or {}).get("label") or _climate_var_label(str(name)))),
+                ui.tags.th(_climate_var_label(str(name))),
                 *[ui.tags.td(_format_number((stats or {}).get(key), 2)) for key, _ in stat_cols],
             )
         )
@@ -1471,7 +1518,17 @@ def _home_map_page() -> ui.Tag:
             ),
             ui.div(
                 ui.input_select(
-                    "forecast_horizon", "Previsão (1-7 dias)", FORECAST_CHOICES, selected="1"
+                    "forecast_horizon",
+                    ui.tags.span(
+                        "Previsão (1–7 dias) ",
+                        _help_icon(
+                            "D+1 = amanhã, D+2 = daqui a dois dias, e assim por diante. "
+                            "O mapa exibe os alertas previstos para o dia selecionado, "
+                            "com base nos modelos de previsão climática."
+                        ),
+                    ),
+                    FORECAST_CHOICES,
+                    selected="1",
                 ),
                 ui.tags.div(
                     ui.tags.div(
@@ -1692,11 +1749,13 @@ def server(input, output, session):
 
     def _store_muni_choices(uf: str | None, include_all: bool = True) -> dict[str, str]:
         if data_mode() == "v2":
-            summary = analysis_store.municipalities_for_uf(uf)
-        else:
-            summary = municipality_summary_all()
-            if uf not in (None, "Todas") and not summary.empty:
-                summary = summary[summary["UF"] == uf]
+            base = _get_muni_choices_v2(uf)
+            choices = {"Todos": "Todos"} if include_all else {}
+            choices.update(base)
+            return choices
+        summary = municipality_summary_all()
+        if uf not in (None, "Todas") and not summary.empty:
+            summary = summary[summary["UF"] == uf]
         choices = {"Todos": "Todos"} if include_all else {}
         if summary.empty:
             return choices or {"Todos": "Todos"}
